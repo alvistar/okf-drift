@@ -46,6 +46,7 @@ SECTIONS = {
         "bb2ec783b4be0f157651e18d7b9e850e865d53060c37caa54eedc6b5204da104",  # v0.12.0-v0.13.0
         "d730317603070736efb58a738281fe9cba3bab28548e90f32c7e51dae113118f",  # v0.14.0
         "c3ee51d02e0cd6c4c81885e082d0074a49a37e39df48ba5d28b379df6083d068",  # v0.15.0-v0.20.0
+        "5175b4cd97ea593a178a750496c5fea236eaec007c654c6e3fd2342d2029f90d",  # v0.21.0
     },
     "Work Loop": {
         "c8ad36698d80128dae3b77e4f34b82d0c50ebddb50f54313cccf6fcb125ba214",  # v0.4.0-v0.6.2
@@ -56,6 +57,7 @@ SECTIONS = {
         "00ddca47f3cf18f6aeafa01529d2cfaf4c52320770f92ade354bebf0fedf688f",  # v0.10.0-v0.11.0
         "cd754f2955590c540f67fef9692ace3d52e43d50cbe938a56058bc1cb8208506",  # v0.12.0-v0.13.0
         "0e3c29e38020e39200b187dc6c25c15cb5f60fc5396bf4c9be181b8f2ee28c4e",  # v0.14.0
+        "29b47b64f0d64d43e43d777aee9d0671d74e3cd3a42dc8cb6fa6ab30955627aa",  # v0.15.0-v0.21.0
     },
 }
 # Whole-file digests of earlier official CODING_STANDARDS.md templates, replaced in place.
