@@ -9,6 +9,21 @@ refuses a tag that disagrees with it or with `.claude-plugin/plugin.json`.
 
 ## [Unreleased]
 
+### Changed
+
+- **A plan names the concepts it relied on.** Work Loop, Context step: a plan, a spec or
+  a ticket lists every concept it relies on under **Knowledge consulted**, each with its
+  path and what it settles, or `none` with the terms searched. The list reaches the
+  implementer with the ticket, and a count of tickets that carry it shows whether
+  planning runs recall.
+- **The bundle's decisions are read as ADRs.** The Knowledge Bundle section says so:
+  where a skill or another file sends an agent to `docs/adr/` (mattpocock-skills'
+  planning skills do by default), it reads `knowledge/decisions/` too. In a repository
+  with no `docs/adr/`, a new decision is recorded through `/okf-write` instead of
+  starting that directory; a repository that keeps both is left to its owner.
+- A repository on the official `CLAUDE.md` sections takes both texts at its next
+  `/okf-migrate`; a project-owned section gets the `official text moved on` notice.
+
 ## [0.21.0] - 2026-11-23
 
 ### Changed

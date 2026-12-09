@@ -451,6 +451,9 @@ class Integration(Fixture):
     def test_official_v0_9_2_sections_are_recognised_and_upgraded(self):
         self.assert_official_sections_upgrade("v0.9.2")
 
+    def test_official_v0_21_0_sections_are_recognised_and_upgraded(self):
+        self.assert_official_sections_upgrade("v0.21.0")
+
     def test_v0_13_0_consumer_upgrades_sections_and_workflow(self):
         """The outgoing release: a consumer carrying v0.13.0's official CLAUDE.md sections
         and gate workflow is upgraded in place, then a second run changes nothing."""
