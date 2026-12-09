@@ -9,6 +9,8 @@ refuses a tag that disagrees with it or with `.claude-plugin/plugin.json`.
 
 ## [Unreleased]
 
+## [0.22.0] - 2026-12-09
+
 ### Changed
 
 - **A plan names the concepts it relied on.** Work Loop, Context step: a plan, a spec or
