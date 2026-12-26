@@ -9,6 +9,45 @@ refuses a tag that disagrees with it or with `.claude-plugin/plugin.json`.
 
 ## [Unreleased]
 
+## [0.23.0] - 2026-12-26
+
+The bundle holds only what the code, the issue tracker and git do not say. ADR 0004 records
+the choice and the measurements behind it.
+
+### Removed
+
+- **The state files.** `/okf-setup` no longer writes `project/state.md` and
+  `project/state-evidence.md`, and the gate no longer asks for the three lists. What is
+  missing, owed or known broken is an issue. A repository with no curated issue tracker may
+  keep a `project/state.md`: the gate warns when it passes 100 lines.
+- **The log.** No scaffold, skill or gate writes or asks for a `log.md` or a log entry, and
+  `okf-log.sh` is gone. An existing `log.md` and `log/` stay as an archive that the gate does
+  not judge, frozen or not. The story of a change is its commit and its PR; a measurement
+  that settles a choice goes in the decision. `/okf-migrate` loses its log part.
+- **The rule that a decision must link outside `decisions/`.** On one consumer 40 of 88
+  decisions met it with a link to a state file. okf still asks every concept for one link.
+
+### Changed
+
+- **okf v0.9.2.** The gate accepts v0.9.0 and v0.9.2, and the CI template installs v0.9.2,
+  which fixes okf-agent-memory#69 and #70. v0.9.2 warns on a path field that leaves the
+  bundle; the gate drops the warning for a path it judges itself. Upgrade a machine's okf
+  only after its repositories have moved their pin: an older gate reads those warnings as
+  failures.
+- **The integration helper requires a pin at v0.23.0 or later**, for the same reason: it
+  refuses to install the current workflow and sections beside an older gate.
+- **The change hint counts only the `code_refs` that name a file.** A directory moves with
+  every commit below it, so it hinted on almost every hit.
+- The `CLAUDE.md` sections say where each fact lives, and send an agent to the open issues
+  for what is missing.
+
+### Added
+
+- **`/okf-migrate` Part 6 — Drop the state files.** It sorts every item into issue, decision,
+  playbook or already said elsewhere, asks before it opens an issue or deletes a file, then
+  repairs the links. The parts are renumbered: drift 1, coding standards 2, pin 3, links 4,
+  OKF v0.3 5.
+
 ## [0.22.0] - 2026-12-09
 
 ### Changed

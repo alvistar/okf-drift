@@ -315,6 +315,10 @@ class Launcher(Fixture):
 
 
 class Integration(Fixture):
+    def setUp(self):
+        super().setUp()
+        self.pin("v0.23.0")   # the oldest pin the current templates work with
+
     def integrate(self, *args):
         return subprocess.run(["python3", str(SOURCE / "scripts/okf-integrate.py"),
                                "--repo-root", str(self.repo), *args], env=self.env,
@@ -453,6 +457,9 @@ class Integration(Fixture):
 
     def test_official_v0_21_0_sections_are_recognised_and_upgraded(self):
         self.assert_official_sections_upgrade("v0.21.0")
+
+    def test_official_v0_22_0_sections_are_recognised_and_upgraded(self):
+        self.assert_official_sections_upgrade("v0.22.0")
 
     def test_v0_13_0_consumer_upgrades_sections_and_workflow(self):
         """The outgoing release: a consumer carrying v0.13.0's official CLAUDE.md sections
@@ -923,24 +930,24 @@ class Integration(Fixture):
 
     def test_old_pin_requires_explicit_upgrade_and_failed_download_is_nondestructive(self):
         self.legacy()
-        self.pin("v0.6.2")
+        self.pin("v0.22.0")
         before = self.snapshot()
         result = self.integrate()
         self.assertEqual(result.returncode, 2, result.stderr)
-        self.assertIn("v0.7.0", result.stderr)
+        self.assertIn("v0.23.0", result.stderr)
         self.assertEqual(before, self.snapshot())
         sums = self.release / "SHA256SUMS"
         original = sums.read_bytes()
         sums.unlink()
-        self.assertEqual(self.integrate("--tag", "v0.7.0").returncode, 2)
+        self.assertEqual(self.integrate("--tag", "v0.23.0").returncode, 2)
         self.assertEqual(before, self.snapshot())
         sums.write_bytes(original)
-        result = self.integrate("--tag", "v0.7.0", "--dry-run")
+        result = self.integrate("--tag", "v0.23.0", "--dry-run")
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(before, self.snapshot())
-        result = self.integrate("--tag", "v0.7.0")
+        result = self.integrate("--tag", "v0.23.0")
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertTrue((self.repo / ".okf-drift-version").read_text().startswith("v0.7.0\n"))
+        self.assertTrue((self.repo / ".okf-drift-version").read_text().startswith("v0.23.0\n"))
 
 
 if __name__ == "__main__":

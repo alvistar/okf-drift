@@ -1,5 +1,7 @@
 # Log entries are reserved `log.md` files, one folder per branch
 
+Status: superseded by [ADR 0004](0004-no-state-file-and-no-log.md) on 2026-12-26: the plugin writes no log.
+
 Parallel PRs all wrote `knowledge/log.md`, so every merge conflicted every other open PR (5 of 8 branch merges in alvistar/ai-review on 2026-10-12; issue #13). Each branch now writes one log entry at `knowledge/log/<YYYY-MM-DD>-<slug>-<4 hex>/log.md`, where the folder name is the index and nothing is generated, and the random suffix keeps two branches with the same last name segment (`alice/fix`, `bob/fix`) out of one folder; the root `log.md` becomes the frozen log, keeping the history before the split and a pointer to `log/`, and the gate refuses new dated headings under it. The folder-per-entry shape exists because okf (v0.6.0, measured) treats `log.md` as reserved at every level, so a nested one is neither a concept nor searched and passes `okf validate`, while okf does not check its headings, so `okf-check.sh` does.
 
 ## Considered Options

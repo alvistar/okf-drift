@@ -23,20 +23,6 @@ SCRIPTS = Path(__file__).resolve().parent
 GIT_ID = {"GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@t",
           "GIT_COMMITTER_NAME": "t", "GIT_COMMITTER_EMAIL": "t@t"}
 TODAY = datetime.date.today().isoformat()
-ENTRY_RE = r"knowledge/log/(\d{4}-\d{2}-\d{2})-([a-z0-9-]+)-([0-9a-f]{4})/log\.md"
-# The frozen log's marker, as the spec defines it: the split date and the sha256 of every
-# byte above the marker line, line endings normalized to LF.
-MARKER_RE = r"<!-- okf-log frozen (\d{4}-\d{2}-\d{2}) sha256:([0-9a-f]{64}) -->"
-
-
-def frozen_parts(data: bytes) -> tuple[bytes, str, str]:
-    """(the bytes above the marker line, its date, its hash) of a frozen log."""
-    lines = data.splitlines(keepends=True)
-    while lines and not lines[-1].strip():
-        lines.pop()
-    match = re.fullmatch(MARKER_RE, lines[-1].decode().rstrip("\r\n")) if lines else None
-    assert match, f"the last non-blank line is not a marker: {data[-200:]!r}"
-    return b"".join(lines[:-1]), match.group(1), match.group(2)
 
 
 def pin_scripts(root: Path, names: tuple[str, ...], *, fill_cache: bool = True) -> Path:
@@ -54,13 +40,6 @@ def pin_scripts(root: Path, names: tuple[str, ...], *, fill_cache: bool = True) 
     return root / "cache"
 
 
-def split_log(root: Path, bundle: str = "knowledge") -> None:
-    """Freeze `root/bundle/log.md`, as /okf-migrate does: fixture preparation, so the
-    working-tree okf-log.sh runs directly in either selftest mode."""
-    subprocess.run(["sh", str(SCRIPTS / "okf-log.sh"), "split", bundle], cwd=root, check=True,
-                   capture_output=True)
-
-
 class RuntimeTests(unittest.TestCase):
     def setUp(self) -> None:
         self.tmp = tempfile.TemporaryDirectory(prefix="okf-runtime-")
@@ -69,8 +48,6 @@ class RuntimeTests(unittest.TestCase):
         self.bundle = self.root / "knowledge"
         (self.bundle / "project").mkdir(parents=True)
         (self.bundle / "index.md").write_text('---\nokf_version: "0.3"\ntitle: Fixture\ndescription: Fixture bundle.\n---\n')
-        (self.bundle / "log.md").write_text("# Log\n")
-        split_log(self.root)
         (self.bundle / "project/index.md").write_text(
             "- [State](/project/state.md) — Fixture state.\n"
         )
@@ -184,11 +161,24 @@ class RuntimeTests(unittest.TestCase):
         self.assertIn("1 hit(s) with a change hint", result.stdout)
         self.assertIn("the code wins", result.stdout)
 
-    def test_recall_counts_commits_under_a_directory_code_ref(self) -> None:
-        self.hint_fixture("src/lib/")
-        sha = self.commit("touch b", {"src/lib/b.rs": "b2\n"})
-        result = self.run_script("okf-recall.sh")
-        self.assertIn(f'1 commit(s) on src/lib/ (last {sha}', result.stdout)
+    def test_recall_hints_on_file_code_refs_and_ignores_directories(self) -> None:
+        """A directory under code_refs moves with every commit below it, so it hinted on
+        almost every hit; --for-path still answers through it."""
+        for refs in (("src/lib/",), ("src/lib",)):
+            with self.subTest(refs=refs):
+                self.hint_fixture(*refs)
+                self.commit(f"touch b for {refs}", {"src/lib/b.rs": f"b {refs}\n"})
+                self.assertNotIn("code changed since", self.run_script("okf-recall.sh").stdout)
+        self.hint_fixture("src/lib/", "src/lib/a.rs")
+        self.commit("touch b again", {"src/lib/b.rs": "b9\n"})
+        sha = self.commit("touch a", {"src/lib/a.rs": "a9\n"})
+        self.assertIn(f"1 commit(s) on src/lib/a.rs (last {sha}", self.run_script("okf-recall.sh").stdout)
+
+    def test_recall_still_hints_on_a_file_that_was_deleted(self) -> None:
+        self.hint_fixture("src/lib/a.rs")
+        (self.root / "src/lib/a.rs").unlink()
+        sha = self.commit("drop a", {})
+        self.assertIn(f"1 commit(s) on src/lib/a.rs (last {sha}", self.run_script("okf-recall.sh").stdout)
 
     def test_recall_reads_unindented_code_refs_items(self) -> None:
         """The setup templates write `code_refs:` items at column zero."""
@@ -361,29 +351,55 @@ class RuntimeTests(unittest.TestCase):
         # And the old per-concept line is gone.
         self.assertNotIn("code_refs is empty", result.stdout)
 
-    def test_gate_exempts_state_evidence_like_the_snapshot(self) -> None:
-        (self.bundle / "project/index.md").write_text(
-            "- [State](/project/state.md) — Fixture state.\n"
-            "- [Evidence](/project/state-evidence.md) — Fixture evidence.\n"
-        )
-        (self.bundle / "project/state-evidence.md").write_text(
-            "---\ntype: Reference\ntitle: Evidence\ndescription: Fixture evidence.\n"
-            "last_updated: 2026-09-16\ncode_refs: []\n---\n# Evidence\n\nBody.\n"
-        )
+    def test_a_code_bundle_needs_no_state_file_and_no_log(self) -> None:
+        """What is missing lives in the issues, history in git: neither file is expected,
+        and their absence draws no warning."""
+        shutil.rmtree(self.bundle / "project")
+        self.concept("architecture/core", code_refs=("docs/adr.md",))
+        (self.bundle / "architecture/index.md").write_text(
+            "- [Second](/architecture/core.md) — Second fixture.\n")
         result = self.run_script("okf-check.sh")
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-        self.assertNotIn("state-evidence.md", result.stdout)
+        self.assertIn("passed with no warnings", result.stdout)
 
-    def test_gate_warns_on_a_state_item_long_enough_to_be_evidence(self) -> None:
+    def test_a_state_file_is_free_form_and_warned_only_past_100_lines(self) -> None:
         state = self.bundle / "project/state.md"
-        text = state.read_text()
-        for length, warned in ((300, False), (301, True)):
-            with self.subTest(length=length):
-                state.write_text(text.replace("- Fixture.", "- " + "x" * length))
+        head = state.read_text().split("# State\n")[0] + "# State\n\nOwed:\n"
+        used = head.count("\n")
+        for lines, warned in ((100, False), (101, True)):
+            with self.subTest(lines=lines):
+                state.write_text(head + "- x\n" * (lines - used))
                 result = self.run_script("okf-check.sh")
                 self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-                line = "project/state.md: 1 item(s) over 300 characters"
-                (self.assertIn if warned else self.assertNotIn)(line, result.stdout)
+                (self.assertIn if warned else self.assertNotIn)(
+                    "warn  project/state.md: 101 lines, over 100", result.stdout)
+
+    def test_an_old_log_is_an_archive_the_gate_does_not_judge(self) -> None:
+        """A frozen log, an unfrozen one and old log entries all pass, edited or not."""
+        entry = self.bundle / "log/2026-10-12-fix-abcd/log.md"
+        entry.parent.mkdir(parents=True)
+        entry.write_text("## Today\n* x\n")
+        for text in ("# Log\n", f"# Log\n\n* edited\n\n<!-- okf-log frozen 2026-10-12 sha256:{'0' * 64} -->\nbelow\n"):
+            with self.subTest(text=text):
+                (self.bundle / "log.md").write_text(text)
+                result = self.run_script("okf-check.sh")
+                self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+                self.assertNotIn("log", result.stdout)
+
+    def test_a_decision_may_link_only_to_decisions(self) -> None:
+        """okf's orphan check asks for one link in or out; the gate no longer asks that it
+        leave decisions/, which decisions met with a link nobody needed."""
+        (self.bundle / "decisions").mkdir()
+        rows = ""
+        for slug, other in (("a", "b"), ("b", "a")):
+            rows += f"- [{slug}](/decisions/{slug}.md) — Decision {slug}.\n"
+            (self.bundle / f"decisions/{slug}.md").write_text(
+                f"---\ntype: Decision\ntitle: {slug}\ndescription: Decision {slug}.\nstatus: stable\n"
+                "date: 2026-10-01\nlast_updated: 2026-10-01\ncode_refs:\n- docs/adr.md\n---\n"
+                f"# {slug}\n\nSee [{other}](/decisions/{other}.md).\n")
+        (self.bundle / "decisions/index.md").write_text(rows)
+        result = self.run_script("okf-check.sh")
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
 
     def wiki(self) -> None:
         """A wiki bundle: `.okf-profile` says wiki, no project snapshot, and one
@@ -463,21 +479,12 @@ class RuntimeTests(unittest.TestCase):
         return subprocess.run(["sh", str(SCRIPTS / "okf-scaffold.sh"), *args, str(target)],
                               env=self.env, text=True, capture_output=True)
 
-    def freeze(self, history: bytes) -> bytes:
-        (self.bundle / "log.md").write_bytes(history)
-        split_log(self.root)
-        return (self.bundle / "log.md").read_bytes()
-
     def assert_gate_fails(self, *needles: str) -> str:
         result = self.run_script("okf-check.sh")
         self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
         for needle in needles:
             self.assertIn(needle, result.stdout)
         return result.stdout
-
-    def assert_gate_passes(self) -> None:
-        result = self.run_script("okf-check.sh")
-        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
 
     def test_a_leftover_drift_lock_fails_naming_okf_migrate_in_both_profiles(self) -> None:
         for profile in ("code", "wiki"):
@@ -502,67 +509,6 @@ class RuntimeTests(unittest.TestCase):
         result = self.run_script("okf-check.sh")
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         self.assertNotIn("drift", result.stdout)
-
-    def test_an_unmigrated_bundle_fails_naming_okf_migrate_in_both_profiles(self) -> None:
-        for profile in ("code", "wiki"):
-            with self.subTest(profile=profile):
-                if profile == "wiki":
-                    self.wiki()
-                (self.bundle / "log.md").write_text("# Log\n")
-                self.assert_gate_fails("log.md", "/okf-migrate")
-
-    def test_a_change_to_the_frozen_history_fails_naming_the_log_entry(self) -> None:
-        history = f"# Log\n\n## {TODAY}\n* split today\n\n## 2026-01-01\n* older\n".encode()
-        frozen = self.freeze(history)
-        self.assert_gate_passes()
-        cases = {
-            "a line under the split-day heading": frozen.replace(b"* split today\n", b"* split today\n* new\n"),
-            "a line under an old heading": frozen.replace(b"* older\n", b"* older\n* new\n"),
-        }
-        for label, data in cases.items():
-            with self.subTest(label):
-                (self.bundle / "log.md").write_bytes(data)
-                self.assert_gate_fails("log.md", "frozen", "knowledge/log/<YYYY-MM-DD>-<slug>-<4 hex>/log.md",
-                                       "okf-log.sh add")
-
-    def test_text_below_the_marker_fails_and_a_trailing_newline_passes(self) -> None:
-        frozen = self.freeze(b"# Log\n\n## 2026-01-01\n* older\n")
-        (self.bundle / "log.md").write_bytes(frozen + b"\n\n")
-        self.assert_gate_passes()
-        (self.bundle / "log.md").write_bytes(frozen + b"\n## 2026-10-12\n* new\n")
-        self.assert_gate_fails("below the marker", "knowledge/log/<YYYY-MM-DD>-<slug>-<4 hex>/log.md")
-
-    def test_a_crlf_checkout_of_unchanged_history_passes(self) -> None:
-        frozen = self.freeze(b"# Log\n\n## 2026-01-01\n* older\n")
-        (self.bundle / "log.md").write_bytes(frozen.replace(b"\n", b"\r\n"))
-        self.assert_gate_passes()
-
-    def test_refreeze_turns_the_gate_green_again(self) -> None:
-        frozen = self.freeze(b"# Log\n\n## 2026-01-01\n* a typo\n")
-        (self.bundle / "log.md").write_bytes(frozen.replace(b"a typo", b"the fix"))
-        self.assert_gate_fails("frozen")
-        subprocess.run(["sh", str(SCRIPTS / "okf-log.sh"), "split", "--refreeze", "knowledge"],
-                       cwd=self.root, check=True, capture_output=True)
-        self.assert_gate_passes()
-
-    def entry(self, text: str) -> None:
-        path = self.bundle / "log/2026-10-12-fix-abcd/log.md"
-        path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(text)
-
-    def test_a_log_entry_with_iso_headings_passes(self) -> None:
-        self.entry("<!-- okf-log branch: alice/fix -->\n"
-                   "## 2026-10-12\n* two\n\n```\n## not a heading\n```\n\n## 2026-10-11\n* one\n")
-        self.assert_gate_passes()
-
-    def test_a_log_entry_heading_that_is_not_a_bare_iso_date_fails_in_both_profiles(self) -> None:
-        for profile in ("code", "wiki"):
-            if profile == "wiki":
-                self.wiki()
-            for heading in ("## 2026-10-12 — the fix", "## Today", "## 2026-1-2"):
-                with self.subTest(profile=profile, heading=heading):
-                    self.entry(f"{heading}\n* x\n")
-                    self.assert_gate_fails("knowledge/log/2026-10-12-fix-abcd/log.md", heading)
 
     def test_scaffold_refusals_write_nothing(self) -> None:
         cases = {
@@ -597,35 +543,23 @@ class RuntimeTests(unittest.TestCase):
         result = self.scaffold(target, "--profile", "wiki", "--name", "W")
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         self.assertEqual((target / ".okf-profile").read_text(), "wiki\n")
-        for rel in ("index.md", "log.md", "reference/index.md", "playbooks/index.md", "decisions/index.md"):
+        for rel in ("index.md", "reference/index.md", "playbooks/index.md", "decisions/index.md"):
             self.assertTrue((target / "knowledge" / rel).is_file(), rel)
         self.assertFalse((target / "knowledge/project").exists())
 
-    def setup_entries(self, target: Path) -> list[Path]:
-        return sorted((target / "knowledge/log").glob("*/log.md"))
-
-    def test_scaffold_starts_split_with_the_created_line_in_the_setup_entry(self) -> None:
-        """Outside any git repository, both profiles lay down a frozen root log.md and
-        put the "Created" line in the first log entry, not under a dated heading."""
+    def test_scaffold_writes_no_log_and_no_state_file(self) -> None:
         for profile in ("code", "wiki"):
             with self.subTest(profile=profile):
                 target = Path(tempfile.mkdtemp(dir=self.root))
                 result = self.scaffold(target, "--profile", profile, "--name", "S")
                 self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-                self.assertNotIn("fatal", result.stderr)
-                above, date, _ = frozen_parts((target / "knowledge/log.md").read_bytes())
-                self.assertEqual(date, TODAY)
-                self.assertNotRegex(above.decode(), r"(?m)^## ")
-                self.assertNotIn("Created", above.decode())
-                entries = self.setup_entries(target)
-                self.assertEqual(len(entries), 1, entries)
-                self.assertRegex(str(entries[0].relative_to(target)),
-                                 rf"\Aknowledge/log/{TODAY}-setup-[0-9a-f]{{4}}/log\.md\Z")
-                text = entries[0].read_text()
-                self.assertTrue(text.startswith(f"## {TODAY}\n"), text)
-                self.assertEqual(text.count("**Created**"), 1, text)
+                files = [p for p in (target / "knowledge").rglob("*") if p.is_file()]
+                self.assertTrue(files)
+                for path in files:
+                    self.assertNotIn(path.stem, ("log", "state", "state-evidence"))
+                    self.assertNotRegex(path.read_text(), r"state\.md|state-evidence|okf-log")
 
-    def test_a_forced_scaffold_rerun_adds_no_second_created_line(self) -> None:
+    def test_a_forced_scaffold_rerun_changes_nothing(self) -> None:
         for profile in ("code", "wiki"):
             with self.subTest(profile=profile):
                 target = Path(tempfile.mkdtemp(dir=self.root))
@@ -653,6 +587,7 @@ class RuntimeTests(unittest.TestCase):
 
     def test_gate_accepts_the_measured_okf_version_and_warns_on_another(self) -> None:
         for line, warned in (("okf version v0.9.0 (OKF v0.3 specification)", False),
+                             ("okf version v0.9.2 (OKF v0.3 specification)", False),
                              ("okf version v0.6.0 (OKF v0.2 specification)", True),
                              ("okf version v0.8.0 (OKF v0.2 specification)", True)):
             (self.stub / "okf").write_text(
@@ -660,7 +595,7 @@ class RuntimeTests(unittest.TestCase):
                 'validate) cat "$FIXTURE/validate.json";;\nesac\n' % line)
             result = self.run_script("okf-check.sh")
             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-            self.assertEqual("measured against v0.9.0" in result.stdout, warned, line)
+            self.assertEqual("measured against v0.9.0 and v0.9.2" in result.stdout, warned, line)
 
     def test_a_link_to_a_repository_file_outside_the_bundle_drops_okfs_findings(self) -> None:
         # okf v0.9.0 reports it as an error and loses conformance; okf v0.6.0 as a broken link.
@@ -675,6 +610,24 @@ class RuntimeTests(unittest.TestCase):
         result = self.run_script("okf-check.sh")
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         self.assertNotIn("escapes bundle root", result.stdout)
+
+    def test_okf_v0_9_2s_warning_on_a_judged_path_is_dropped_and_no_other(self) -> None:
+        # okf v0.9.2 passes a path that leaves the bundle, with a warning per path field.
+        note = "resolves outside bundle root (treated as external per OKF v0.3 §6; not read locally)"
+        self.sourced("../../docs/adr.md")
+        judged = f'architecture/core.md: sources[0].resource "../../docs/adr.md" {note}'
+        self.payload("validate", {"gate_passed": True, "is_conformant": True, "warnings": [judged]})
+        result = self.run_script("okf-check.sh")
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertNotIn("outside bundle root", result.stdout)
+        for other in (f'architecture/core.md: superseded_by "../../docs/adr.md" {note}',
+                      f'index.md: link "../docs/adr.md" {note}',
+                      "architecture/core.md: concept is not listed in parent index architecture/index.md"):
+            with self.subTest(other=other):
+                self.payload("validate", {"gate_passed": True, "is_conformant": True,
+                                          "warnings": [judged, other]})
+                out = self.assert_gate_fails(f"FAIL  okf validate warning (fatal here): {other}")
+                self.assertNotIn("sources[0]", out)
 
     def test_okfs_other_findings_still_fail_beside_a_dropped_link(self) -> None:
         self.linked("See [the ADR](../../docs/adr.md).")
@@ -880,7 +833,7 @@ class RuntimeTests(unittest.TestCase):
         self.assertEqual(result.stdout.count(finding), 1, result.stdout)
 
     def test_a_link_okf_links_rewrote_with_a_space_passes_the_gate(self) -> None:
-        # Value: protects=/okf-migrate Part 5 then the gate: the %20 form okf-links writes is percent-decoded and found; fails_when=percent-decoding is dropped or okf-links emits a form the gate refuses; why_new=no test fed okf-links output to the gate or used %20; seam=none; no_claim=real okf's own reading of %20
+        # Value: protects=/okf-migrate Part 4 then the gate: the %20 form okf-links writes is percent-decoded and found; fails_when=percent-decoding is dropped or okf-links emits a form the gate refuses; why_new=no test fed okf-links output to the gate or used %20; seam=none; no_claim=real okf's own reading of %20
         self.linked("See [the ADR](<../../docs/a b.md>).")
         (self.root / "docs/a b.md").write_text("# ADR\n")
         rewrite = subprocess.run(["sh", str(SCRIPTS / "okf-links.sh"), "knowledge"],
@@ -975,8 +928,6 @@ class TidyTests(unittest.TestCase):
             '---\nokf_version: "0.3"\ntitle: Fixture\ndescription: Fixture bundle.\n---\n'
             "- [Fixture](/concept.md) — Fixture concept.\n"
         )
-        (bundle / "log.md").write_text("# Log\n")
-        split_log(self.root)
         (bundle / "concept.md").write_text(
             "---\n"
             "type: Reference\n"
@@ -1016,7 +967,7 @@ class TidyTests(unittest.TestCase):
         self.env.pop("OKF_DRIFT_SHIM", None)
         if os.environ.get("OKF_SELFTEST_PINNED") == "1":
             self.env["XDG_CACHE_HOME"] = str(pin_scripts(self.root, (
-                "okf-check.sh", "okf-recall.sh", "okf-tidy.sh", "okf-log.sh")))
+                "okf-check.sh", "okf-recall.sh", "okf-tidy.sh")))
         subprocess.run(["git", "add", "."], cwd=self.root, check=True,
                        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
@@ -1068,373 +1019,6 @@ class TidyTests(unittest.TestCase):
         gate = self.run_script("okf-check.sh", "knowledge")
         self.assertNotIn("carries a description", gate.stdout)
         self.assertNotIn("not listed in", gate.stdout)
-
-
-ALICE = "<!-- okf-log branch: alice/fix -->\n"   # the comment a discovered entry records
-
-
-class LogEntryTests(unittest.TestCase):
-    """`okf-log.sh add`: the one writer of a branch's log entry, driven through its CLI in
-    a throwaway repository whose `origin/HEAD` is `main`."""
-
-    def setUp(self) -> None:
-        self.tmp = tempfile.TemporaryDirectory(prefix="okf-log-")
-        self.addCleanup(self.tmp.cleanup)
-        self.root = Path(self.tmp.name) / "repo"
-        self.bundle = self.root / "knowledge"
-        self.bundle.mkdir(parents=True)
-        self.history = "# Log\n\n## 2026-01-01\n* history before the split\n"
-        (self.bundle / "log.md").write_text(self.history)
-        (self.bundle / "index.md").write_text('---\nokf_version: "0.3"\ntitle: Fixture\ndescription: Fixture bundle.\n---\n')
-        self.env = dict(os.environ, **GIT_ID, TMPDIR=str(Path(self.tmp.name)))
-        self.env.pop("OKF_DRIFT_ROOT", None)
-        self.env.pop("OKF_DRIFT_SHIM", None)
-        if os.environ.get("OKF_SELFTEST_PINNED") == "1":
-            self.env["XDG_CACHE_HOME"] = str(pin_scripts(self.root, ("okf-log.sh",)))
-            (self.root / ".gitignore").write_text("cache/\n")
-        split = self.log("split", "knowledge")
-        self.assertEqual(split.returncode, 0, split.stdout + split.stderr)
-        self.history = (self.bundle / "log.md").read_text()
-        self.git("init", "-q", "-b", "main")
-        self.git("add", ".")
-        self.git("commit", "-qm", "base")
-        self.publish()
-        self.git("checkout", "-qb", "alice/fix")
-
-    def git(self, *args: str) -> str:
-        return subprocess.run(["git", *args], cwd=self.root, env=self.env, check=True,
-                              text=True, capture_output=True).stdout
-
-    def publish(self) -> None:
-        """Make the current commit what `origin/HEAD` points at."""
-        self.git("update-ref", "refs/remotes/origin/main", "HEAD")
-        self.git("symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/main")
-
-    def log(self, *args: str, cwd: Path | None = None) -> subprocess.CompletedProcess[str]:
-        cwd = cwd or self.root
-        if os.environ.get("OKF_SELFTEST_PINNED") == "1":
-            command = ["sh", str(SCRIPTS / "okf-shim.sh"), "--repo-root", str(cwd), "okf-log.sh"]
-        else:
-            command = ["sh", str(SCRIPTS / "okf-log.sh")]
-        return subprocess.run(command + list(args), cwd=cwd, env=self.env, text=True, capture_output=True)
-
-    def entries(self) -> list[str]:
-        return sorted(str(p.relative_to(self.root)) for p in self.bundle.glob("log/*/log.md"))
-
-    def add(self, line: str, *opts: str) -> str:
-        result = self.log("add", *opts, "knowledge", line)
-        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-        return result.stdout + result.stderr
-
-    def assert_refused(self, result: subprocess.CompletedProcess[str], *needles: str) -> None:
-        self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
-        for needle in needles:
-            self.assertIn(needle, result.stderr)
-        self.assertEqual(self.entries(), [])
-        self.assertEqual((self.bundle / "log.md").read_text(), self.history)
-
-    def test_first_write_creates_the_branch_entry_and_names_the_base(self) -> None:
-        out = self.add("* one")
-        [entry] = self.entries()
-        date, slug, _ = re.fullmatch(ENTRY_RE, entry).groups()
-        self.assertEqual((date, slug), (TODAY, "fix"))
-        self.assertEqual((self.root / entry).read_text(), f"{ALICE}## {TODAY}\n* one\n")
-        self.assertIn("origin/HEAD", out)
-        self.assertIn(entry, out)
-        self.assertEqual((self.bundle / "log.md").read_text(), self.history)
-
-    def test_a_second_write_reuses_the_untracked_entry_newest_first(self) -> None:
-        self.add("* one")
-        self.add("* two")
-        [entry] = self.entries()
-        self.assertEqual((self.root / entry).read_text(), f"{ALICE}## {TODAY}\n* two\n* one\n")
-
-    def test_a_staged_entry_is_reused(self) -> None:
-        self.add("* one")
-        self.git("add", ".")
-        self.add("* two")
-        [entry] = self.entries()
-        self.assertEqual((self.root / entry).read_text(), f"{ALICE}## {TODAY}\n* two\n* one\n")
-
-    def test_a_committed_entry_from_an_earlier_day_is_reused_under_a_new_heading(self) -> None:
-        self.add("* one")
-        [entry] = self.entries()
-        old = self.bundle / "log/2026-01-02-fix-abcd/log.md"
-        (self.root / entry).parent.rename(old.parent)
-        old.write_text("## 2026-01-02\n* one\n")
-        self.git("add", ".")
-        self.git("commit", "-qm", "entry")
-        self.add("* later")
-        self.assertEqual(self.entries(), ["knowledge/log/2026-01-02-fix-abcd/log.md"])
-        self.assertEqual(old.read_text(), f"## {TODAY}\n* later\n\n## 2026-01-02\n* one\n")
-
-    def test_a_stacked_branch_does_not_reuse_its_parents_entry(self) -> None:
-        self.git("checkout", "-qb", "feat/parser")
-        self.add("* parent")
-        self.git("add", ".")
-        self.git("commit", "-qm", "parent entry")
-        self.git("checkout", "-qb", "feat/parser-tests")
-        self.add("* child")
-        slugs = sorted(re.fullmatch(ENTRY_RE, e).group(2) for e in self.entries())
-        self.assertEqual(slugs, ["parser", "parser-tests"])
-
-    def test_a_stacked_branch_with_the_same_slug_gets_its_own_entry(self) -> None:
-        self.add("* alice")
-        self.git("add", ".")
-        self.git("commit", "-qm", "alice entry")
-        [alice] = self.entries()
-        self.git("checkout", "-qb", "bob/fix")
-        self.add("* bob one")
-        self.add("* bob two")
-        [bob] = [e for e in self.entries() if e != alice]
-        self.assertEqual((self.root / alice).read_text(),
-                         f"<!-- okf-log branch: alice/fix -->\n## {TODAY}\n* alice\n")
-        self.assertEqual((self.root / bob).read_text(),
-                         f"<!-- okf-log branch: bob/fix -->\n## {TODAY}\n* bob two\n* bob one\n")
-
-    def test_a_renamed_branch_keeps_its_entry_and_records_the_new_name(self) -> None:
-        self.add("* before")
-        self.git("add", ".")
-        self.git("commit", "-qm", "entry")
-        [entry] = self.entries()
-        self.git("branch", "-m", "alice/parser")
-        out = self.add("* after")
-        self.assertEqual(self.entries(), [entry])
-        self.assertIn("alice/fix", out)
-        self.assertEqual((self.root / entry).read_text(),
-                         f"<!-- okf-log branch: alice/parser -->\n## {TODAY}\n* after\n* before\n")
-        self.add("* later")
-        self.assertEqual(self.entries(), [entry])
-
-    def test_an_entry_recording_this_branch_is_reused_whatever_its_slug(self) -> None:
-        self.add("* one")
-        self.git("add", ".")
-        self.git("commit", "-qm", "entry")
-        [entry] = self.entries()
-        self.git("checkout", "-qb", "carol/other")
-        self.git("branch", "-D", "alice/fix")
-        path = self.root / entry
-        path.write_text(path.read_text().replace("alice/fix", "carol/other"))
-        self.add("* two")
-        self.assertEqual(self.entries(), [entry])
-        self.assertIn("* two\n* one\n", path.read_text())
-
-    def test_an_entry_of_a_branch_that_is_gone_refuses_until_entry_adopts_it(self) -> None:
-        self.add("* one")
-        self.git("add", ".")
-        self.git("commit", "-qm", "entry")
-        [entry] = self.entries()
-        before = (self.root / entry).read_text()
-        self.git("checkout", "-qb", "carol/other")
-        self.git("branch", "-D", "alice/fix")   # a rename the reflog no longer shows
-        result = self.log("add", "knowledge", "* two")
-        self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
-        for needle in (entry, "alice/fix", "--entry", "--slug"):
-            self.assertIn(needle, result.stderr)
-        self.assertEqual(self.entries(), [entry])
-        self.assertEqual((self.root / entry).read_text(), before)
-        self.add("* two", "--entry", entry)
-        self.add("* three")
-        self.assertEqual(self.entries(), [entry])
-        self.assertEqual((self.root / entry).read_text(),
-                         f"<!-- okf-log branch: carol/other -->\n## {TODAY}\n* three\n* two\n* one\n")
-
-    def test_a_new_slug_skips_the_gone_branch_check(self) -> None:
-        self.add("* one")
-        self.git("add", ".")
-        self.git("commit", "-qm", "entry")
-        self.git("checkout", "-qb", "carol/other")
-        self.git("branch", "-D", "alice/fix")
-        self.add("* two", "--slug", "other")
-        self.assertEqual(len(self.entries()), 2)
-
-    def test_an_entry_without_a_branch_comment_is_matched_by_slug(self) -> None:
-        self.add("* one", "--slug", "fix")
-        [entry] = self.entries()
-        self.assertEqual((self.root / entry).read_text(), f"## {TODAY}\n* one\n")
-        self.add("* two")
-        self.assertEqual(self.entries(), [entry])
-        self.assertEqual((self.root / entry).read_text(), f"## {TODAY}\n* two\n* one\n")
-
-    def test_an_entry_already_on_the_base_is_not_reused(self) -> None:
-        self.add("* merged earlier")
-        self.git("add", ".")
-        self.git("commit", "-qm", "entry")
-        self.publish()
-        self.add("* new work")
-        self.assertEqual(len(self.entries()), 2)
-
-    def test_two_branches_with_the_same_last_segment_get_two_folders(self) -> None:
-        self.add("* alice")
-        self.git("add", ".")
-        self.git("commit", "-qm", "alice entry")
-        self.git("checkout", "-q", "main")
-        self.git("checkout", "-qb", "bob/fix")
-        self.add("* bob")
-        self.git("add", ".")
-        self.git("commit", "-qm", "bob entry")
-        self.git("checkout", "-q", "alice/fix")
-        self.git("merge", "-q", "--no-edit", "bob/fix")
-        entries = self.entries()
-        self.assertEqual(len(entries), 2, entries)
-        for e in entries:
-            self.assertEqual(re.fullmatch(ENTRY_RE, e).groups()[:2], (TODAY, "fix"))
-
-    def test_more_than_one_candidate_refuses_and_asks_for_entry(self) -> None:
-        for suffix in ("aaaa", "bbbb"):
-            path = self.bundle / f"log/2026-01-02-fix-{suffix}/log.md"
-            path.parent.mkdir(parents=True)
-            path.write_text("## 2026-01-02\n* x\n")
-        result = self.log("add", "knowledge", "* three")
-        self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
-        self.assertIn("--entry", result.stderr)
-        self.assertNotIn("three", "".join(p.read_text() for p in self.bundle.glob("log/*/log.md")))
-
-    def test_entry_wins_and_skips_headings_inside_fences_and_comments(self) -> None:
-        self.add("* mine")
-        other = self.bundle / "log/2026-01-02-other-abcd/log.md"
-        other.parent.mkdir(parents=True)
-        head = "Intro.\n\n```\n## 2026-01-03\n```\n<!--\n## 2026-01-04\n-->\n\n"
-        other.write_text(head + "## 2026-01-02\n* x\n")
-        self.add("* chosen", "--entry", "knowledge/log/2026-01-02-other-abcd/log.md")
-        self.assertEqual(other.read_text(), head + f"## {TODAY}\n* chosen\n\n## 2026-01-02\n* x\n")
-        mine = [e for e in self.entries() if "-other-" not in e]
-        self.assertEqual((self.root / mine[0]).read_text(), f"{ALICE}## {TODAY}\n* mine\n")
-
-    def test_entry_outside_the_bundles_log_is_refused(self) -> None:
-        self.assert_refused(self.log("add", "--entry", "knowledge/log.md", "knowledge", "* x"), "--entry")
-
-    def test_detached_head_refuses_without_slug_and_writes_with_one(self) -> None:
-        self.git("checkout", "-q", "--detach")
-        self.assert_refused(self.log("add", "knowledge", "* x"), "detached", "--slug")
-        self.add("* x", "--slug", "Hot Fix")
-        [entry] = self.entries()
-        self.assertEqual(re.fullmatch(ENTRY_RE, entry).group(2), "hot-fix")
-
-    def test_the_default_branch_refuses_without_slug(self) -> None:
-        self.git("checkout", "-q", "main")
-        self.assert_refused(self.log("add", "knowledge", "* x"), "main", "--slug")
-
-    def test_a_missing_base_ref_refuses(self) -> None:
-        self.assert_refused(self.log("add", "--base", "origin/nope", "knowledge", "* x"), "origin/nope")
-        self.git("symbolic-ref", "--delete", "refs/remotes/origin/HEAD")
-        self.assert_refused(self.log("add", "knowledge", "* x"), "origin/HEAD", "--base")
-
-    def test_the_base_flag_is_used_and_printed(self) -> None:
-        self.git("branch", "trunk", "main")
-        out = self.add("* x", "--base", "trunk")
-        self.assertIn("trunk", out)
-        self.assertEqual(len(self.entries()), 1)
-
-    def test_a_shallow_clone_refuses(self) -> None:
-        self.git("commit", "-q", "--allow-empty", "-m", "second")
-        self.git("commit", "-q", "--allow-empty", "-m", "third")
-        shallow = Path(self.tmp.name) / "shallow"
-        subprocess.run(["git", "clone", "-q", "--depth", "1", "--no-single-branch",
-                        f"file://{self.root}", str(shallow)], env=self.env, check=True)
-        for args in (["remote", "set-head", "origin", "main"], ["checkout", "-qb", "carol/work"]):
-            subprocess.run(["git", *args], cwd=shallow, env=self.env, check=True, capture_output=True)
-        result = self.log("add", "knowledge", "* x", cwd=shallow)
-        self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
-        self.assertIn("shallow", result.stderr)
-        self.assertEqual(list((shallow / "knowledge").glob("log/*/log.md")), [])
-
-    def test_an_explicit_slug_needs_no_git_history(self) -> None:
-        plain = Path(self.tmp.name) / "plain"
-        (plain / "knowledge").mkdir(parents=True)
-        result = subprocess.run(["sh", str(SCRIPTS / "okf-log.sh"), "add", "--slug", "setup",
-                                 "knowledge", "* Created"], cwd=plain, env=self.env,
-                                text=True, capture_output=True)
-        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-        [entry] = list((plain / "knowledge").glob("log/*/log.md"))
-        self.assertRegex(str(entry.relative_to(plain)), ENTRY_RE)
-        self.assertEqual(entry.read_text(), f"## {TODAY}\n* Created\n")
-
-    def test_an_explicit_slug_without_git_reuses_its_entry(self) -> None:
-        plain = Path(self.tmp.name) / "plain"
-        (plain / "knowledge").mkdir(parents=True)
-        for line in ("* one", "* two"):
-            result = subprocess.run(["sh", str(SCRIPTS / "okf-log.sh"), "add", "--slug", "x",
-                                     "knowledge", line], cwd=plain, env=self.env,
-                                    text=True, capture_output=True)
-            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-        [entry] = list((plain / "knowledge").glob("log/*/log.md"))
-        self.assertEqual(entry.read_text(), f"## {TODAY}\n* two\n* one\n")
-
-    def test_todays_heading_as_the_last_line_without_a_newline(self) -> None:
-        self.add("* one")
-        [entry] = self.entries()
-        (self.root / entry).write_text(f"## {TODAY}")
-        self.add("* two")
-        self.assertEqual((self.root / entry).read_text(), f"## {TODAY}\n* two\n")
-
-    def unsplit(self, history: bytes) -> None:
-        (self.bundle / "log.md").write_bytes(history)
-
-    def test_split_freezes_the_root_log_with_a_marker_hashing_the_history(self) -> None:
-        history = b"# Log\n\n## 2026-01-01\n* history before the split\n"
-        self.unsplit(history)
-        result = self.log("split", "knowledge")
-        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-        data = (self.bundle / "log.md").read_bytes()
-        self.assertTrue(data.startswith(history), data)
-        above, date, digest = frozen_parts(data)
-        self.assertEqual(date, TODAY)
-        self.assertEqual(digest, hashlib.sha256(above).hexdigest())
-        self.assertIn(b"log/", above[len(history):])
-        self.assertTrue((self.bundle / "log").is_dir())
-
-    def test_split_twice_changes_nothing(self) -> None:
-        frozen = (self.bundle / "log.md").read_bytes()
-        result = self.log("split", "knowledge")
-        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-        self.assertIn("already frozen", result.stdout)
-        self.assertEqual((self.bundle / "log.md").read_bytes(), frozen)
-
-    def test_refreeze_rehashes_a_deliberate_fix_and_keeps_the_split_date(self) -> None:
-        self.unsplit(b"# Log\n\n## 2026-01-01\n* a typo\n")
-        self.log("split", "knowledge")
-        text = (self.bundle / "log.md").read_bytes()
-        _, date, old = frozen_parts(text)
-        (self.bundle / "log.md").write_bytes(text.replace(b"a typo", b"the fix"))
-        result = self.log("split", "--refreeze", "knowledge")
-        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-        above, new_date, new = frozen_parts((self.bundle / "log.md").read_bytes())
-        self.assertEqual(new_date, date)
-        self.assertNotEqual(new, old)
-        self.assertEqual(new, hashlib.sha256(above).hexdigest())
-        self.assertIn(b"the fix", above)
-
-    def test_refreeze_of_an_unfrozen_log_refuses(self) -> None:
-        self.unsplit(b"# Log\n")
-        result = self.log("split", "--refreeze", "knowledge")
-        self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
-        self.assertEqual((self.bundle / "log.md").read_bytes(), b"# Log\n")
-
-    def test_split_of_a_crlf_log_hashes_the_history_as_lf(self) -> None:
-        history = b"# Log\r\n\r\n## 2026-01-01\r\n* history before the split\r\n"
-        self.unsplit(history)
-        self.log("split", "knowledge")
-        data = (self.bundle / "log.md").read_bytes()
-        self.assertTrue(data.startswith(history))
-        above, _, digest = frozen_parts(data)
-        self.assertEqual(digest, hashlib.sha256(above.replace(b"\r\n", b"\n")).hexdigest())
-
-    def test_text_below_the_marker_refuses_split_and_refreeze(self) -> None:
-        log = self.bundle / "log.md"
-        log.write_text(self.history + "* added below\n")
-        for args in (["split"], ["split", "--refreeze"]):
-            with self.subTest(args=args):
-                result = self.log(*args, "knowledge")
-                self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
-                self.assertIn("below the marker", result.stderr)
-                self.assertEqual(log.read_text(), self.history + "* added below\n")
-
-    def test_add_refuses_an_unmigrated_bundle_and_names_okf_migrate(self) -> None:
-        self.unsplit(b"# Log\n")
-        self.history = "# Log\n"
-        self.assert_refused(self.log("add", "knowledge", "* x"), "/okf-migrate")
-
 
 
 class LinksTests(unittest.TestCase):

@@ -23,7 +23,9 @@
 #              from the concept's last COMMIT, not from `last_updated`: a date cannot order
 #              two commits made the same day. No hint when the count is 0, when the concept
 #              has no `code_refs` or no commit, or outside a git work tree. A cosmetic
-#              commit to the concept resets it; accepted (ADR 0002).
+#              commit to the concept resets it; accepted (ADR 0002). Only `code_refs` that
+#              name a file count: a directory moves with every commit below it, so it
+#              hinted on almost every hit. A file since deleted still counts.
 #
 # Measured on okf v0.6.0 (2026-10-08), held on v0.9.0 (2026-11-23):
 #   * `okf search --json` is an ARRAY of {concept_id, title, type, description, score,
@@ -114,7 +116,8 @@ sub git_out {
 }
 # The change hint, or undef: commits on code_refs after the concept's last commit.
 sub change_hint {
-  my ($path, $refs) = @_;
+  my ($path, $all) = @_;
+  my $refs = [ grep { !m{/\z} && !-d } @$all ];   # files only: see the header
   return undef unless $in_git && @$refs;
   my $base = git_out('log', '-1', '--format=%H', '--', $path); chomp $base;
   return undef unless length $base;

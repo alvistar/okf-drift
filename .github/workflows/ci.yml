@@ -25,7 +25,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        okf: [v0.9.0]
+        okf: [v0.9.0, v0.9.2]
     steps:
       - uses: actions/checkout@v4
         with:
@@ -122,8 +122,6 @@ jobs:
           - [Playbooks](/playbooks/index.md) — Playbook concepts.
           - [Project](/project/index.md) — Project concepts.
           MD
-          printf '# Log\n\n- 2026-09-19 — scratch bundle, written by this CI step.\n' > knowledge/log.md
-          sh "$W/scripts/okf-log.sh" split knowledge   # the frozen log, as /okf-migrate leaves it
 
           cat > knowledge/architecture/index.md <<'MD'
           # Architecture
@@ -232,7 +230,7 @@ jobs:
           has 'ok    knowledge:' "$gate" || fail "the gate printed no ok line"
           has '1 concept(s) with empty code_refs (okf search --for-path cannot find them): playbooks/superseded-way.md' "$gate" \
             || fail "the discoverability warning is missing or names the wrong concepts"
-          if has 'project/state.md' "$gate"; then fail "the state snapshot is exempt from the code_refs list"; fi
+          if has 'project/state.md' "$gate"; then fail "a state file is exempt from the code_refs list"; fi
 
           say "commit under the concept's code_refs: recall shows a change hint, the gate stays green"
           perl -pi -e 's/x \+ 1/x + 2/' src/lib.rs
@@ -273,9 +271,9 @@ jobs:
             exit 1
           fi
           echo "$out"
-          # The scaffold starts split: the frozen log and the setup entry draw no finding.
+          # Only population is owed: nothing about a log, a state file or a migration.
           case "$out" in
-            *"FAIL  log"*|*"FAIL  knowledge/log/"*|*"/okf-migrate"*) echo "::error::the gate failed the scaffold's log, not only its population"; exit 1 ;;
+            *"log.md"*|*"state.md"*|*"/okf-migrate"*) echo "::error::the gate judged more than the scaffold's population"; exit 1 ;;
           esac
           echo "ok — scaffold validates clean and the gate fails it, as it must until population"
 
@@ -306,8 +304,8 @@ jobs:
           out=$(cd "$wiki" && "$GITHUB_WORKSPACE/scripts/okf-check.sh" knowledge)
           echo "$out"
           case "$out" in
-            *"warn  "*) echo "::error::a populated wiki drew warnings (state or code_refs leaked into the wiki profile)"; exit 1 ;;
-            *"ok    knowledge:"*) echo "ok — wiki gate green with no snapshot and no code_refs" ;;
+            *"warn  "*) echo "::error::a populated wiki drew warnings (code_refs leaked into the wiki profile)"; exit 1 ;;
+            *"ok    knowledge:"*) echo "ok — wiki gate green with no code_refs" ;;
             *) echo "::error::unexpected wiki gate output"; exit 1 ;;
           esac
           rec=$(cd "$wiki" && "$GITHUB_WORKSPACE/scripts/okf-recall.sh" "owner" knowledge)

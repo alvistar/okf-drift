@@ -18,7 +18,9 @@ import tomllib
 
 PLUGIN = Path(__file__).resolve().parent.parent
 TEMPLATES = PLUGIN / "skills/okf-setup/templates"
-MINIMUM = (0, 7, 0)
+# The current templates install okf v0.9.2 and describe a gate that asks for no log: an
+# older gate reads that okf's warnings as failures, so the pin moves with the templates.
+MINIMUM = (0, 23, 0)
 # Measured from official source tags, NOT from the consumer's possibly upgraded pin.
 # v0.5.0/v0.5.1, then v0.6.0/v0.6.1/v0.6.2 respectively.
 SHIMS = {
@@ -33,6 +35,7 @@ WORKFLOWS = {
     "ff135fbc1ec08608a2ac1bf453ef4e96a69575c0a82457419dcb081e84394bc3",  # v0.14.0, the last with drift
     "7dee19d1bf2d2865c7b0cfacfd96f81b8be5bbe7d569e427d817c2bfa52e6641",  # v0.15.0-v0.19.2 (okf v0.6.0)
     "a3eb93cad767c30add80565a197341e4d80fc378054ab8efc6c9e2dd993d4c5f",  # v0.20.0 (okf v0.9.0)
+    "110ed534a21ad05b01a6d5885c61254fbb0f91feb75310d9abb072c6cea6fc48",  # v0.21.0-v0.22.0 (okf v0.9.0)
 }
 # Accepted official template digests; the current template text is compared separately.
 # Each entry names the releases whose template body digests to it, measured from the
@@ -47,6 +50,7 @@ SECTIONS = {
         "d730317603070736efb58a738281fe9cba3bab28548e90f32c7e51dae113118f",  # v0.14.0
         "c3ee51d02e0cd6c4c81885e082d0074a49a37e39df48ba5d28b379df6083d068",  # v0.15.0-v0.20.0
         "5175b4cd97ea593a178a750496c5fea236eaec007c654c6e3fd2342d2029f90d",  # v0.21.0
+        "38a64e825835922d9dfb795206e0a39a25e92f49fdc10b6750c073eaf023ec86",  # v0.22.0
     },
     "Work Loop": {
         "c8ad36698d80128dae3b77e4f34b82d0c50ebddb50f54313cccf6fcb125ba214",  # v0.4.0-v0.6.2
@@ -58,6 +62,7 @@ SECTIONS = {
         "cd754f2955590c540f67fef9692ace3d52e43d50cbe938a56058bc1cb8208506",  # v0.12.0-v0.13.0
         "0e3c29e38020e39200b187dc6c25c15cb5f60fc5396bf4c9be181b8f2ee28c4e",  # v0.14.0
         "29b47b64f0d64d43e43d777aee9d0671d74e3cd3a42dc8cb6fa6ab30955627aa",  # v0.15.0-v0.21.0
+        "65ed5f32f833b833d9151ab0142caee171de1075e21b3d4797ec117352dc1f32",  # v0.22.0
     },
 }
 # Whole-file digests of earlier official CODING_STANDARDS.md templates, replaced in place.
@@ -181,7 +186,7 @@ def validate_pin(data):
     if not lines or not re.fullmatch(r"v\d+\.\d+\.\d+", lines[0]):
         raise ValueError(".okf-drift-version: invalid tag; use --tag with an explicit release")
     if tuple(map(int, lines[0][1:].split("."))) < MINIMUM:
-        raise ValueError(".okf-drift-version: requires v0.7.0 or newer; use --tag v0.7.0 after publication")
+        raise ValueError(".okf-drift-version: requires v0.23.0 or newer; use --tag v0.23.0 or a later release")
     hashes = {}
     for line in lines[1:]:
         match = re.fullmatch(r"([0-9a-f]{64})  (okf-[a-z0-9-]+\.(?:sh|py))", line)
@@ -335,7 +340,7 @@ def integrate(root, tag, dry_run):
             changes[".okf-drift-version"] = (Path(stage) / ".okf-drift-version").read_bytes()
     pin = changes.get(".okf-drift-version", before[".okf-drift-version"])
     if pin is None:
-        raise ValueError("missing .okf-drift-version; choose a released --tag v0.7.0 or newer")
+        raise ValueError("missing .okf-drift-version; choose a released --tag v0.23.0 or newer")
     validate_pin(pin)
     changes = {name: data for name, data in changes.items() if data != before[name]}
     for name in changes:
@@ -368,7 +373,7 @@ def integrate(root, tag, dry_run):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--repo-root", type=Path, required=True)
-    parser.add_argument("--tag", help="explicit pin upgrade, using release SHA256SUMS; minimum v0.7.0")
+    parser.add_argument("--tag", help="explicit pin upgrade, using release SHA256SUMS; minimum v0.23.0")
     parser.add_argument("--dry-run", action="store_true", help="preflight and show changes without writing")
     args = parser.parse_args()
     try:

@@ -14,7 +14,7 @@ check. (Its name is historical: until 0.15.0 it bound concepts to code with
 records why that went.)
 
 Every claim about `okf` in these skills was measured against a running binary — okf
-v0.6.0 on 2026-10-08 and okf v0.9.0 on 2026-11-23 — not read from documentation. Where a measurement contradicted the
+v0.6.0 on 2026-10-08 and okf v0.9.0 on 2026-11-23; links and warnings again on okf v0.9.2 on 2026-12-26 — not read from documentation. Where a measurement contradicted the
 docs, the measurement is what is written down, and
 `skills/okf-setup/references/okf-quirks.md` says which. Re-measure after an upgrade before
 trusting a green validation.
@@ -24,8 +24,8 @@ trusting a green validation.
 | Skill | What it does |
 |---|---|
 | `/okf-setup` | Lays the bundle down in a repo that has none: a fixed layout that validates `--strict` from the first commit, the population and resync prompts, the `CLAUDE.md` sections, the gate and the CI job. |
-| `/okf-write` | Records into the bundle: a decision, a playbook, a surgical concept edit, the state snapshot and its evidence, each to the writing rule; logs the change in the branch's log entry; keeps index rows and `last_updated` with `okf-tidy.sh`. |
-| `/okf-migrate` | Brings an older bundle up to date: splits the log (freezes the root `log.md`, creates `log/`) and drops drift (deletes `drift.lock`, updates the CI workflow and the `CLAUDE.md` sections, and on request reviews the concepts against the writing rule), adds `CODING_STANDARDS.md`, upgrades the pin, rewrites angle-bracket links to repository files outside the bundle to the plain form, and moves the bundle to OKF v0.3 (`okf_version`, a bundle title and description, `sources` relative to the concept, `superseded_by`). Idempotent, works on both profiles, commits nothing. |
+| `/okf-write` | Records into the bundle: a decision, a playbook, a surgical concept edit, each to the writing rule; keeps index rows and `last_updated` with `okf-tidy.sh`. |
+| `/okf-migrate` | Brings an older bundle up to date: drops drift (deletes `drift.lock`, updates the CI workflow and the `CLAUDE.md` sections, and on request reviews the concepts against the writing rule), adds `CODING_STANDARDS.md`, upgrades the pin, rewrites angle-bracket links to repository files outside the bundle to the plain form, moves the bundle to OKF v0.3 (`okf_version`, a bundle title and description, `sources` relative to the concept, `superseded_by`), and drops the state files once their owed work is in issues and their measurements in decisions. Idempotent, works on both profiles, commits nothing. |
 | `/okf-read` | Recalls from it: `okf search` with each hit's `status · review` and, when the code under its `code_refs` changed after the concept's last commit, a change hint. |
 
 `/okf-setup`, `/okf-migrate` and `/okf-read` are **manual trigger only** — they run when
@@ -43,21 +43,22 @@ what goes wrong when the code moves. A fact that must be quoted from the code is
 observation. The population and resync prompts and `/okf-write` all apply it.
 
 **The change hint.** Recall prints, under a hit, `code changed since this concept: N
-commit(s) on <paths> (last <sha> <date> "<subject>")` when commits touched the concept's
-`code_refs` after the concept's last commit. It is counted from the commit, not from
+commit(s) on <paths> (last <sha> <date> "<subject>")` when commits touched a file in the
+concept's `code_refs` after the concept's last commit. A directory in `code_refs` does not
+count: it moves with every commit below it. It is counted from the commit, not from
 `last_updated`, which cannot order two commits of one day. It is a place to look, never a
 verdict and never an exit code.
 
 **Read-repair.** When a concept an agent relies on contradicts the code, the code wins:
 the agent fixes the concept with an ordinary `/okf-write` edit if the session writes the
-repository, and says so in its answer otherwise. No field records the check, and the
-branch's log entry records only the edit.
+repository, and says so in its answer otherwise. No field records the check; the commit
+and the PR say what was wrong.
 
 **The gate** (`scripts/okf-check.sh`) is the seven steps `okf validate --strict --drift
 --stale` does not do: its own warning list treated as fatal (a dead `code_refs` path is a
 warning at exit 0), index rows that resolve and carry the concept's description verbatim
 in both directions, the frontmatter okf carries but ignores, template residue, the
-reserved files, a leftover `drift.lock`, which fails the gate with `drift.lock found:
+root index, a leftover `drift.lock`, which fails the gate with `drift.lock found:
 drift is no longer used, run /okf-migrate`, and links from a concept to repository files
 outside the bundle, which must exist in the repository
 (`docs/adr/0003-links-outside-the-bundle.md`). Since 0.21.0 it also requires the OKF v0.3
@@ -68,35 +69,22 @@ that every `code_refs` path still exists.) It runs in the Work Loop and as a blo
 job. It checks structure and review dates; whether a concept is still true is
 read-repair's question.
 
-## Log entries
+## No state file and no log
 
-Every PR used to write the bundle's `log.md`, so merging one PR conflicted every other open
-PR (5 of 8 branch merges on the reference consumer, 2026-10-12; `merge=union` does not help,
-because GitHub still reports the PR as conflicting). Since 0.14.0:
-
-- **The root `knowledge/log.md` is the frozen log.** It keeps the history written before
-  the split, a pointer to `log/`, and a marker line with the split date and the sha256 of
-  every byte above it. Nothing writes it again. The gate fails any change to that history
-  and names the log entry to use instead; `okf-log.sh split --refreeze` re-hashes it after
-  a deliberate fix.
-- **Each branch writes one log entry**, `knowledge/log/<YYYY-MM-DD>-<slug>-<4 hex>/log.md`,
-  with the same `## YYYY-MM-DD` headings, newest first. The one writer is
-  `okf-log.sh add`: `/okf-write` and the scaffold both go through it. It
-  reuses the entry this branch already added (compared against `origin/HEAD`, or
-  `--base`), also after a branch rename, and refuses rather than guess on a detached HEAD,
-  the default branch, more than one candidate, an entry of a branch that is gone, or a
-  shallow clone (`--slug` and `--entry` settle it). okf treats the
-  nested `log.md` as reserved, so an entry is never a concept or a search hit; the gate
-  checks its headings.
-- **`/okf-migrate`** moves an existing bundle to this layout. New bundles from
-  `/okf-setup` start split.
+The bundle holds only what the code, the issue tracker and git do not say. What works is
+in the code, what is missing or broken is an issue, the story of a change is its commit
+and its PR, and a measurement that settles a choice is in the decision, with its date. So
+`/okf-setup` writes neither a state file nor a log, and the gate asks for neither. A
+repository with no curated issue tracker may keep a `project/state.md`; the gate warns when
+it passes 100 lines. A `log.md` and a `log/` from before 0.23.0 are an archive: nothing
+writes them and the gate does not judge them. The reasons and the measurements are in
+`docs/adr/0004-no-state-file-and-no-log.md`.
 
 ## Profiles
 
 `code` (the default) is everything above. `wiki` is for a knowledge base that describes no
 code — personal admin, a small company's facts and procedures: `okf-scaffold.sh --profile
-wiki` writes `.okf-profile`, and the gate then stops asking for a project snapshot and
-`code_refs`, while every structural check stays. See `/okf-setup`, *Profile:
+wiki` writes `.okf-profile`, and the gate then stops asking for `code_refs`, while every structural check stays. See `/okf-setup`, *Profile:
 wiki*.
 
 ## Install
@@ -117,7 +105,7 @@ Runtime dependency, installed separately and pinned by the CI template to the ve
 everything here was measured against:
 
 ```sh
-go install github.com/okf-memory/okf-agent-memory/cmd/okf@v0.9.0   # okf v0.9.0, needs Go 1.26+
+go install github.com/okf-memory/okf-agent-memory/cmd/okf@v0.9.2   # okf v0.9.2, needs Go 1.26+
 ```
 
 ## What a consumer repository carries
@@ -132,9 +120,8 @@ CLAUDE.md                        managed Knowledge Bundle / Work Loop instructio
 ```
 
 A `wiki` consumer (see **Profiles**) carries `knowledge/`, `.okf-profile` and, to run the
-gate through `okf-runtime`, a `.okf-drift-version` pinned at v0.15.0 or later (v0.11.0 is
-the first that knows the wiki profile, v0.14.0 the first with the split log the scaffold
-writes, v0.15.0 the first without drift).
+gate through `okf-runtime`, a `.okf-drift-version` pinned at v0.23.0 or later (the first
+whose gate asks for no log, which the scaffold no longer writes).
 
 Local sessions invoke `okf-drift:okf-runtime`. It resolves the launcher from the
 absolute skill directory supplied by the host, two levels up, and calls:
@@ -161,10 +148,11 @@ before okf runs.
 
 ### Compatibility and the lockfile
 
-**First compatible release: v0.7.0.**
-Wrapper-free adoption requires that release or a later compatible one and its
-published `SHA256SUMS` asset. The `CLAUDE.md` sections and CI workflow installed today
-describe the v0.15.0 gate and recall: pin v0.15.0 or later. Tests use fixture releases so future unpublished
+The launcher runs any pin from **v0.7.0** on. The integration helper requires a pin at
+**v0.23.0** or later and its published `SHA256SUMS` asset: the `CLAUDE.md` sections and the
+CI workflow it installs describe that gate and install okf v0.9.2, whose warnings an older
+gate reads as failures. The gate accepts okf v0.9.0 and v0.9.2, so a repository moves its
+pin first and a machine's okf second. Tests use fixture releases so future unpublished
 source remains testable.
 
 Line 1 of `.okf-drift-version` is `vMAJOR.MINOR.PATCH`; remaining lines are
@@ -172,7 +160,7 @@ Line 1 of `.okf-drift-version` is `vMAJOR.MINOR.PATCH`; remaining lines are
 `okf-pin.sh`, which downloads the release's `SHA256SUMS` asset via gh or curl:
 
 ```sh
-sh "$PLUGIN_ROOT/scripts/okf-pin.sh" v0.7.0 "$REPO_ROOT"
+sh "$PLUGIN_ROOT/scripts/okf-pin.sh" v0.23.0 "$REPO_ROOT"
 ```
 
 This is an explicit upgrade, not a startup action. Pin generation rejects malformed
@@ -187,9 +175,8 @@ plugin (gate and recall through `okf-runtime`) prints one line on stderr: `okf-d
 X.Y.Z is installed; this repository pins vA.B.C. The user can run /okf-migrate to
 upgrade.` It changes nothing and never alters the exit status; the pinned runtime still
 runs. CI's downloaded launcher has no plugin manifest beside it and prints nothing.
-`/okf-migrate` Part 4 is the upgrade: it previews the pin change, every generated file
-and every project-owned notice, waits for an OK, applies, runs the gate and writes the
-log line.
+`/okf-migrate` Part 3 is the upgrade: it previews the pin change, every generated file
+and every project-owned notice, waits for an OK, applies and runs the gate.
 
 ### Launcher resolution and cache
 
@@ -239,7 +226,7 @@ Python 3.11+ and no third-party packages. For a fresh integration or conversion 
 
 ```sh
 python3 "$PLUGIN_ROOT/scripts/okf-integrate.py" \
-  --repo-root "$REPO_ROOT" --tag v0.15.0 --dry-run
+  --repo-root "$REPO_ROOT" --tag v0.23.0 --dry-run
 # Review, then repeat without --dry-run. Omit --tag to preserve a compatible pin.
 ```
 
@@ -267,7 +254,7 @@ writes nothing to the consumer. The apply preflights every candidate before writ
 - `knowledge/` is read only and remains byte-for-byte unchanged; a leftover
   `drift.lock` is `/okf-migrate`'s to delete, not the helper's.
   Historical operational references are reported, not rewritten; the new CLAUDE
-  section makes them non-authoritative. No scaffold, population or log update runs.
+  section makes them non-authoritative. No scaffold or population runs.
 
 Integration never touches `knowledge/project/conventions.md`, so a consumer that
 already has a bundle does **not** get the Verify Checklist's first item — the knowledge
@@ -313,10 +300,9 @@ apply can leave a partial integration (rerun after correcting it, review the dif
 scripts/okf-scaffold.sh             the fixed bundle, laid down and validated
 scripts/okf-check.sh                the gate, seven steps
 scripts/okf-recall.sh               search with status · review per hit and the change hint
-scripts/okf-log.sh                  the one writer of a branch's log entry (add); split freezes the root log.md
 scripts/okf-tidy.sh                 index rows and last_updated, the bookkeeping that needs no judgement
-scripts/okf-links.sh                rewrites angle-bracket link destinations to the plain form (/okf-migrate Part 5)
-scripts/okf-format.sh               moves a bundle to OKF v0.3: okf_version, sources relative to the concept, superseded_by (/okf-migrate Part 6)
+scripts/okf-links.sh                rewrites angle-bracket link destinations to the plain form (/okf-migrate Part 4)
+scripts/okf-format.sh               moves a bundle to OKF v0.3: okf_version, sources relative to the concept, superseded_by (/okf-migrate Part 5)
 scripts/okf-shim.sh                 sole root-aware, content-pinned launcher (plugin/CI/legacy)
 scripts/okf-integrate.py            conservative plugin-only integration install/conversion
 scripts/okf-launcher-selftest.py    offline fixture-release launcher/CI/conversion contracts

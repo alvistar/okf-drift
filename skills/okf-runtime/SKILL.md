@@ -85,7 +85,7 @@ path.
 ## Scope and unavailable plugin
 
 This skill only runs gate/recall. It never pins, installs/converts integration,
-scaffolds or edits knowledge — `okf-tidy.sh` and `okf-log.sh` belong to `/okf-write`,
+scaffolds or edits knowledge — `okf-tidy.sh` belongs to `/okf-write`,
 deleting `drift.lock` to `/okf-migrate`. `/okf-write` is model-invocable: load it for
 the Grow step and for read-repair. setup, migrate and read keep their manual triggers.
 
