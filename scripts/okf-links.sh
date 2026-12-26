@@ -9,8 +9,8 @@
 # (docs/adr/0003-links-outside-the-bundle.md). This writes `[t](../../docs/a.md)` instead,
 # a space or a parenthesis percent-encoded (`%20`, `%28`, `%29`; OKF v0.3 §6), in every concept.
 #
-# What it does NOT touch: `index.md` and `log.md` at any level (the frozen log's history is
-# hashed), log entries, a fenced block or a code span (an example, not a link), and a link
+# What it does NOT touch: `index.md` and `log.md` at any level (the log archive is history,
+# not concepts), a fenced block or a code span (an example, not a link), and a link
 # inside a code span, which the gate also refuses but whose fix needs a reader. One line
 # per rewritten file; idempotent.
 #
@@ -27,7 +27,7 @@ $bundle =~ s{/+\z}{} if $bundle =~ m{[^/]};   # `knowledge/` names the same bund
 sub encode { my $d = shift; $d =~ s/([ ()])/sprintf('%%%02X', ord $1)/ge; $d }
 my @files;
 find({ no_chdir => 1, wanted => sub {
-  # Dot-directories are tool state; only the bundle's own log/ holds log entries.
+  # Dot-directories are tool state; the bundle's own log/ is the log archive.
   if (-d && $File::Find::name ne $bundle && ($File::Find::name eq "$bundle/log" || m{/\.[^/]*$})) { $File::Find::prune = 1; return }
   push @files, $File::Find::name if -f && m{\.md$} && !m{(?:^|/)(?:index|log)\.md$};
 }}, $bundle);

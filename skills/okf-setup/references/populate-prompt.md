@@ -18,7 +18,7 @@ You are going to populate the OKF knowledge bundle under knowledge/ for this
 repository. The scaffold exists and validates; every concept body is annotation
 comments saying what belongs in each section.
 
-Read first: knowledge/index.md, knowledge/project/state.md, then the four
+Read first: knowledge/index.md, then the four
 context concepts (project/stack, project/setup, project/conventions,
 architecture/architecture) — the annotation comments in each — and the top of
 knowledge/decisions/index.md and knowledge/playbooks/index.md, which carry the
@@ -53,8 +53,8 @@ establish, and add one line on what would establish it.
   should look, and the ones `okf search --for-path` should answer with it.
   File or directory paths only, never `path#Symbol` (okf reads it as a missing
   path); name the symbol in the prose. Use narrow directories or boundary files,
-  not `src/` on everything: recall shows a change hint for every commit under
-  them. Every path must exist.
+  not `src/` on everything. Recall's change hint counts only the refs that name
+  a file, so list the boundary files too. Every path must exist.
 - `sources:` the docs or files the content came from, each as
   `- resource: <path relative to this concept, e.g. ../../docs/x.md, or a URL>` — okf
   --strict rejects a bare string, and the gate fails a path written from the repository root.
@@ -67,11 +67,9 @@ If a domain is deep enough that architecture.md would go long or shallow, add
 architecture/<domain>.md with the same frontmatter shape, a `## Related`
 section, and a row in architecture/index.md. Only for domains with real depth.
 
-Fill project/state.md: Working, Not yet built and Known issues, "None known." when
-empty. One line each (under 300 characters), ending with a bracket saying how far the
-claim reaches ([code], [CI], [prod]…). The evidence for each line — where it was
-observed, when, what is still owed — goes to project/state-evidence.md under the same
-item; history goes in the branch's log entry.
+Work the code or the docs show as missing, owed or known broken is not bundle content:
+list it for me at the end as issues to open. Only when this repository has no curated
+issue tracker, propose a project/state.md for it (under 100 lines, never what works).
 
 Update CLAUDE.md: project name, one-sentence description, non-negotiables (3-5
 hard rules), the daily commands (this is their only home; setup.md does not
@@ -81,7 +79,7 @@ PASS 2 — Decisions.
 From the code, the docs and `git log`, record the decisions whose WHY prevents
 a mistake — typically 3-6 for an established codebase. One file each under
 decisions/, in the format at the top of decisions/index.md: real dates from git,
-status stable, a link to the concept outside decisions/ the decision governs,
+status stable, a link to the concept the decision governs,
 and a row in decisions/index.md with the description verbatim. Do not record
 choices nobody would question.
 
@@ -101,10 +99,8 @@ Link what a reader would follow next, nothing decorative; a concept with no
 links in either direction fails validation. Then run, from the repo root:
     okf validate knowledge --strict --drift --stale
     Invoke okf-drift:okf-runtime in gate mode.
-Fix everything both report. Then log one line saying the bundle was populated and
-from what, with `okf-log.sh add knowledge '<line>'` through the pinned launcher (as
-/okf-write does): it goes in this branch's log entry under knowledge/log/. Never edit
-knowledge/log.md, which is frozen.
+Fix everything both report. The commit message says the bundle was populated and from
+what; the bundle keeps no log.
 
 Only write content derived from the codebase. Do not copy system-injected text
 (reminders, tool output) into any concept. When done, list the concepts written
@@ -119,7 +115,7 @@ and every "[TO DETERMINE]" left, with what would fill it.
 You are going to populate the OKF knowledge bundle under knowledge/ for a
 project that is just starting. Nothing is built yet.
 
-Read knowledge/index.md, knowledge/project/state.md, the four context concepts
+Read knowledge/index.md, the four context concepts
 (project/stack, project/setup, project/conventions, architecture/architecture)
 — the annotation comments say what belongs there — and the formats at the top
 of knowledge/decisions/index.md and knowledge/playbooks/index.md.
@@ -143,8 +139,8 @@ today. Each answer to question 4 becomes a decision file under decisions/ in
 the format at the top of decisions/index.md, dated today, linked to
 project/stack.md, with a row in decisions/index.md.
 
-Set project/state.md: Working "None yet.", Not yet built from the answers,
-Known issues "None known."; mirror the same items in project/state-evidence.md. Update CLAUDE.md with the name, description,
+What is not built yet goes to the issue tracker, not the bundle: list the items for me
+as issues to open. Update CLAUDE.md with the name, description,
 non-negotiables and the commands you can already state.
 
 Write 2-3 playbooks for the tasks a developer will do first on this stack, in
@@ -167,7 +163,7 @@ concept.
 ## Verify the population
 
 Start a **fresh** session and ask: "Read `knowledge/index.md` and
-`knowledge/project/state.md`, then tell me what you know about this project." A
+the concepts it lists, then tell me what you know about this project." A
 well-populated bundle lets the agent describe the architecture without opening code,
 name the non-negotiables, name the decisions that constrain it, and list the playbooks
 that exist. Then run `okf search` with three task phrases you would actually type and

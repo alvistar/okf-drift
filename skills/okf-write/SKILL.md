@@ -2,10 +2,9 @@
 name: okf-write
 description: |
   Record into an OKF knowledge bundle — the Grow step: write the decision, the playbook
-  or the surgical concept edit, correct a concept the code contradicts (read-repair),
-  refresh project/state.md; every concept holds what the code does not say and names
-  where to look; one line per change in the branch's log entry (okf-log.sh add);
-  okf-tidy.sh keeps index rows and last_updated; pass the gate.
+  or the surgical concept edit, correct a concept the code contradicts (read-repair);
+  every concept holds what the code, the issues and git do not say and names where to
+  look; okf-tidy.sh keeps index rows and last_updated; pass the gate.
 
   Model-invocable: the Grow step of the Work Loop and read-repair load it on their own.
   It writes local files and never commits or pushes by itself.
@@ -42,31 +41,19 @@ the file's folder). A bundle file is `/project/stack.md`. A source the checkout 
 submodule, a private note) is a warning, never a failure; a source written from the
 repository root (`resource: docs/x.md`) fails the gate.
 
-**Run the plugin's write helpers through the pinned launcher**, like the gate:
+**Run the plugin's write helper through the pinned launcher**, like the gate:
 
 ```sh
 sh "$PLUGIN_ROOT/scripts/okf-shim.sh" --repo-root "$REPO_ROOT" <script> <args>
 ```
 
-Below, `okf-tidy.sh …` and `okf-log.sh …` mean exactly that. A pin older than the release
+Below, `okf-tidy.sh …` means exactly that. A pin older than the release
 that ships a helper has no digest for it and the launcher refuses it; upgrade the pin with
 `/okf-migrate`, never run the plugin's copy.
 
-**Every new line goes in the branch's log entry, through `okf-log.sh add`.** Never edit
-`knowledge/log.md`: it is the frozen log, and the gate fails any change to it. Each branch
-writes one log entry, `knowledge/log/<YYYY-MM-DD>-<slug>-<4 hex>/log.md`; the helper finds
-the one this branch already added or creates it, and puts the line under today's heading:
-
-```sh
-okf-log.sh add knowledge '* <what changed in the bundle, and why>'
-```
-
-It prints the base ref it compared against. On a detached HEAD or the default branch it
-refuses: pass `--slug <slug>`. When it finds more than one candidate, it refuses and asks
-for `--entry <path>`. After a `git branch -m` it keeps the entry the old name added and
-records the new name; when the reflog no longer shows the rename, it refuses and names the
-entry: pass `--entry <that path>` to keep it, or `--slug <slug>` for a new one. A bundle whose root `log.md` has no marker is not split yet: run
-`/okf-migrate` first.
+**Nothing here writes a log or a state file.** A `knowledge/log.md` or `knowledge/log/`
+from before is an archive: leave it. What changed in the bundle, and why, goes in the
+commit message and the PR body (`docs/adr/0004-no-state-file-and-no-log.md`).
 
 ## Step 0 — What actually changed?
 
@@ -79,7 +66,9 @@ Answer before writing anything. One of these shapes:
 | A concept says something that is no longer true | a surgical edit to that concept |
 | A concept you relied on this session contradicts the code (read-repair) | a surgical edit to that concept |
 | A decision has been superseded | `status: deprecated` and `superseded_by: /decisions/<new>.md` on it, a `Superseded by` link to its successor, and the successor written |
-| What works / is missing / is broken moved | its one line in `project/state.md`, its entry in `project/state-evidence.md` |
+| A measurement settled a choice | the decision it settles, with its date and what was measured |
+| Work is still owed, or a defect was found and not fixed | an issue, by the project's rules for issues; not the bundle |
+| Something now works, or how a change came about | nothing here: the code and its tests, the commit and the PR |
 
 More than one can be true. None being true is a legitimate answer — say so and stop. A
 session that fixed a typo does not owe the bundle anything.
@@ -135,8 +124,10 @@ only to change its headings.
   goes `status: deprecated` with `superseded_by: /decisions/<new>.md` and a `Superseded by`
   link to the new one, the new one links
   back, and the old one loses its `stale_after`.
-- A decision **must link to a concept outside `decisions/`** — an island of decisions
-  that only cite each other passes `okf validate --strict` and tells a reader nothing.
+- Link what a reader would follow next: the concept the decision governs, or a related
+  decision. okf needs one link, in or out; add none only to please a check.
+- **A measurement that settled the choice is written here**, with its date, what was run
+  and where. No other file keeps it: the bundle has no evidence file and no log.
 - The row in `knowledge/decisions/index.md` carries the `description:` **verbatim**; the
   gate compares them both ways, because `okf` itself reads no index. Do not copy it by
   hand: Step 2's `okf-tidy.sh` adds the row and keeps it in step with the frontmatter.
@@ -159,39 +150,24 @@ the writing rule above.
 
 When a concept you relied on this session — opened and used its content — says one thing
 and the code says another, **the code wins**. If this session already writes the
-repository, fix the concept here as a surgical edit and log it with `okf-log.sh add` like
-any other edit: what the concept said, what the code says, where. The log entry gets no
-other record of it, and no field is stamped. In a session that writes nothing, do not start writing to
+repository, fix the concept here as a surgical edit, and say in the commit and the PR what the
+concept said, what the code says, and where. No field is stamped. In a session that writes nothing, do not start writing to
 fix it: say in the answer which concept and which code disagree.
 
 A concept that only appeared in a result list, and one with no visible contradiction,
 owes nothing. Recall's change hint ("code changed since this concept") says where to read
 the code first; by itself it is not a contradiction and asks for no edit.
 
-### `project/state.md`
+### `project/state.md`, only where the repository keeps one
 
-A **snapshot**, not a history, read at the start of every session — so every character
-in it is paid on every turn after. Three lists, Working, Not yet built and Known issues,
-with an explicit "None known." when one is empty; the gate checks all three exist.
+There is no state file by default. What is missing or known broken is an issue, and what
+works is in the code. Create the file only when the repository has no curated issue
+tracker, and say so to the user. It then holds three things: what is missing, what is owed
+(a check not yet run, with where it must run) and the known issues. Never what works, and
+never the evidence. One line per item, under 100 lines in all; past that the gate warns.
+Remove a line when it is done.
 
-- **One line per item**, one or two sentences, ending with a bracket saying how far the
-  claim reaches (the project's own ladder: `[spec]`, `[code]`, `[CI]`, `[staging]`,
-  `[prod]`…). The gate warns on an item past 300 characters.
-- **The evidence goes to `project/state-evidence.md`**, under the same item in the same
-  order: what was observed, where, when, and what is still owed. That file is read by
-  item, never whole.
-- **The story goes to the branch's log entry** (`okf-log.sh add`). When an evidence entry
-  has become history rather than evidence, move it there.
-
-The item count is not the budget; the line length is. Measured on the reference
-consumer: with nowhere to put per-item evidence, the snapshot grew to 58 KB (~15k tokens,
-the longest item 2,744 characters) while keeping its three lists. Split into a one-line
-snapshot and an evidence file, the same items came to 7.7 KB, the longest 201.
-
-## Step 2 — Bookkeeping: log, rows and dates
-
-Log every change to the bundle in prose with `okf-log.sh add`: what changed, and why.
-Then:
+## Step 2 — Bookkeeping: rows and dates
 
 ```sh
 okf-tidy.sh knowledge
@@ -217,7 +193,7 @@ What it leaves to you:
 
 Seven steps: okf's own gate (with `--drift`, okf's check for dead `code_refs` paths) with
 its warnings treated as fatal, the indexes both ways, the frontmatter okf ignores,
-template residue, the reserved files, a leftover `drift.lock` (drift was removed;
+template residue, the root index, a leftover `drift.lock` (drift was removed;
 `/okf-migrate` deletes it), and links to repository files outside the bundle (the target
 must exist; no angle brackets, no link syntax inside a code span). Green is the only acceptable result before a push.
 
@@ -242,9 +218,8 @@ corpus in two and neither half is findable. Instead:
 - A decision goes as a new section in `architecture/decisions.md`, in the shape the
   sections already there use. Bump that file's `last_updated`.
 - The project snapshot goes wherever the bundle keeps it — `project/session-contract.md`
-  in the first migrated repo. The gate `warn`s about a missing `project/state.md`; that warning is
-  correct, and it is not yours to silence by creating the file.
-- Playbooks, concepts, log entries, index rows, `code_refs`, the writing rule and
+  in the first migrated repo.
+- Playbooks, concepts, index rows, `code_refs`, the writing rule and
   read-repair are identical in both layouts — none of that is layout.
 - The gate will report findings that predate your change. In the old layout the routing
   table duplicates rows with a trailing "when to load" clause the verbatim rule forbids,

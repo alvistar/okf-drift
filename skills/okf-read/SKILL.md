@@ -92,13 +92,13 @@ then the commits. Quote the concept only for what the code confirms.
 the code:
 
 - In a session that already writes the repository, fix the concept with `/okf-write`, as
-  an ordinary surgical edit logged in the branch's log entry like any other.
+  an ordinary surgical edit.
 - In a read-only session, write nothing: say in your answer which concept and which code
   disagree, and answer from the code.
 
 A concept that only appeared in the results, and one you relied on with no visible
-contradiction, owes nothing. There is no field to stamp and no line to log for a concept
-you checked and found right.
+contradiction, owes nothing. There is no field to stamp for a concept you
+checked and found right.
 
 ## Profiles
 

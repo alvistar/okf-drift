@@ -47,4 +47,3 @@ last_updated: {{DATE}}
 ## Related
 
 - [stack](/project/stack.md) — when specific technology details are needed
-- [state](/project/state.md) — for which of these components is working today

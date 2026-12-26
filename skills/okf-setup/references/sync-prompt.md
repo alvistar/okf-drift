@@ -16,7 +16,7 @@ commit. So a resync is an agent task, run when:
 
 ```bash
 okf validate knowledge --strict --drift --stale      # broken links, orphans, dead paths, expired reviews
-# Invoke okf-drift:okf-runtime in gate mode for indexes, frontmatter, residue and log.
+# Invoke okf-drift:okf-runtime in gate mode for indexes, frontmatter and residue.
 for f in $(grep -rl '^code_refs:' knowledge --include='*.md'); do
   base=$(git log -1 --format=%H -- "$f")
   paths=$(awk '/^code_refs:/{f=1;next} f&&/^- /{print $2} f&&!/^- /{exit}' "$f")
@@ -25,7 +25,8 @@ for f in $(grep -rl '^code_refs:' knowledge --include='*.md'); do
 done
 ```
 
-The loop is the change hint recall prints, for the whole bundle at once: not "the
+The loop is close to the change hint recall prints, for the whole bundle at once (recall
+counts only the `code_refs` that name a file; the loop counts directories too): not "the
 symbol's body changed" but "something under the paths this concept governs changed
 since the concept was last committed". Counted from the commit, not `last_updated`,
 because a date cannot order two commits of one day. A hint is a place to look, not a
@@ -39,8 +40,8 @@ commit.
 You are going to resync the OKF knowledge bundle under knowledge/ with the
 codebase. The bundle may be out of date; the checks below say where to look.
 
-First read knowledge/index.md and knowledge/project/state.md. Then run, from
-the repo root, and keep the output:
+First read knowledge/index.md. Then run, from the repo root, and keep the
+output:
     okf validate knowledge --strict --drift --stale
     okf-drift:okf-runtime in gate mode
 and, for every concept with code_refs, `git log --oneline <the concept's last
@@ -61,9 +62,8 @@ commit, or that I name below:
 5. Bump last_updated. If you actually reviewed the whole concept, advance
    stale_after too — otherwise a reviewed concept stays expired. If the
    description changed, change the same line in its index row.
-6. Refresh project/state.md if what is working / not built / broken has moved:
-   one line per item, the evidence in project/state-evidence.md under the same
-   item, the story in the branch's log entry.
+6. If the repository keeps a project/state.md, remove what is done and what
+   works: it holds only what is missing, owed or known broken, under 100 lines.
 
 Every concept the gate reports with empty code_refs is re-read against the
 repository by hand during this resync: it never carries a change hint, so neither
@@ -73,9 +73,8 @@ Playbooks: run the Steps of each flagged playbook mentally against the current
 code. A command that no longer exists, a path that moved, a gotcha that was
 fixed — update or delete. A playbook nobody could follow is worse than none.
 
-Then re-run both checks until clean, and log which concepts changed and why, one
-line each, with `okf-log.sh add knowledge '<line>'` through the pinned launcher (as
-/okf-write does). The lines go in this branch's log entry; knowledge/log.md is frozen.
+Then re-run both checks until clean. The commit message says which concepts
+changed and why, one line each; the bundle keeps no log.
 
 Do not touch a concept the checks and the git log leave alone unless I named
 it. Report: concepts changed, concepts confirmed unchanged, and anything you

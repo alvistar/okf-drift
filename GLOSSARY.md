@@ -1,10 +1,10 @@
 # Glossary
 
-**Log entry**: one dated record of what changed in a bundle and why, kept in a file of its own so that no two changes write the same file.
-_Avoid_: log line, changelog fragment
+**State file**: an optional `project/state.md` in a repository with no curated issue tracker: what is missing, what is owed and the known issues, never what works.
+_Avoid_: snapshot, state evidence
 
-**Frozen log**: the bundle's root `log.md` once log entries live on their own: it keeps the history written before the split and points to where entries go now; no change writes to it again.
-_Avoid_: legacy log, log view
+**Log archive**: the root `log.md` and the `log/` folders a bundle kept before 0.23.0; nothing writes them and the gate does not judge them.
+_Avoid_: frozen log, log entry, legacy log
 
 **Change hint**: the count of commits that touched a concept's governed paths since the concept's last commit, shown next to it in recall. It tells the reader where to look in the code; it obliges nobody to do anything.
 _Avoid_: stale, drift, alarm

@@ -3,7 +3,7 @@
 #
 #   okf-check.sh [bundle-dir]        (default: knowledge)      exit 0 = clean
 #
-# Measured on okf v0.6.0 and v0.9.0: `okf validate --strict --drift --stale` exits non-zero for a
+# Measured on okf v0.6.0, v0.9.0 and v0.9.2: `okf validate --strict --drift --stale` exits non-zero for a
 # missing `type`, a broken link, an orphan (a concept with no links in OR out), a status
 # outside draft|stable|deprecated, a bare-string `sources` item and a `stale_after` that is
 # today or earlier — and for nothing else. A dead `code_refs` path and a concept missing
@@ -14,24 +14,25 @@
 #   2. checks every index row resolves to a concept, is unique, and carries the concept's
 #      description verbatim — and every concept has a row in its category index;
 #   3. checks frontmatter the tool ignores: one-line description, ISO last_updated and
-#      stale_after, and for decisions/ an ISO date, a link to a concept outside
-#      decisions/, and a "Superseded by" link when status is deprecated (the status
-#      vocabulary itself, draft|stable|deprecated, okf --strict does enforce);
+#      stale_after, and for decisions/ an ISO date and a "Superseded by" link when status
+#      is deprecated (the status vocabulary itself, draft|stable|deprecated, okf --strict
+#      does enforce);
 #   4. fails on leftover template material: HTML comments (search indexes them), the
 #      population placeholders, and a section with no content;
-#   5. checks the reserved files: root okf_version; log.md frozen (its marker the last
-#      line, the history above it unchanged — else it names /okf-migrate or the log entry
-#      to write instead) and every log entry's `## ` heading a bare ISO date; project/state.md's three lists,
-#      and warns on a state item long enough to be evidence — and, over every concept, on
-#      a `stale_after` that falls within the next OKF_REVIEW_WINDOW_DAYS days (default
-#      30): the day it arrives, step 1 fails it, so the review is better done before;
+#   5. checks the root index: okf_version, a title and a description. It asks for no log
+#      and no state file (docs/adr/0004-no-state-file-and-no-log.md): an old log is an
+#      archive it does not judge, and a project/state.md the repository chose to keep is
+#      warned about only past 100 lines. Over every concept it warns on a `stale_after`
+#      that falls within the next OKF_REVIEW_WINDOW_DAYS days (default 30): the day it
+#      arrives, step 1 fails it, so the review is better done before;
 #   6. fails while a `drift.lock` sits beside the bundle: drift is no longer used
 #      (docs/adr/0002-drop-drift-code-is-the-source-of-truth.md), and a leftover lock
 #      means the repository has not run /okf-migrate;
 #   7. checks a concept's links to repository files outside the bundle itself, and drops
 #      okf's findings on them (docs/adr/0003-links-outside-the-bundle.md): OKF v0.3 §6
 #      makes such a link external and valid, but okf v0.6.0 reported a `.md` one as broken
-#      and okf v0.9.0 reports every one as an error. The target must exist inside the
+#      okf v0.9.0 reports every one as an error, and okf v0.9.2 accepts it but warns on
+#      one in a path field. The target must exist inside the
 #      repository. A `<…>` destination (okf v0.9.0 keeps the brackets in the path,
 #      okf-agent-memory#69) and link syntax inside a code span (okf parses it) fail.
 #
@@ -50,8 +51,8 @@ command -v okf >/dev/null 2>&1 || { echo "okf not on PATH" >&2; exit 2; }
 
 ver=$(okf version 2>/dev/null | head -1)
 case "$(printf '%s\n' "$ver" | grep -oE 'v[0-9]+\.[0-9]+\.[0-9]+' | head -1)" in
-  v0.9.0) ;;
-  *) shell_warns=$((shell_warns+1)); echo "warn  okf is '$ver'; this gate was measured against v0.9.0 — re-check references/okf-quirks.md" ;;
+  v0.9.0|v0.9.2) ;;
+  *) shell_warns=$((shell_warns+1)); echo "warn  okf is '$ver'; this gate was measured against v0.9.0 and v0.9.2 — re-check references/okf-quirks.md" ;;
 esac
 
 # okf v0.6.0 and v0.9.0 refuse a bundle root that resolves outside the directory holding it — a
@@ -70,9 +71,9 @@ okf_status=$?
 parent=$(dirname "$bundle")
 
 # The profile says what the bundle describes. `code` (the default, no file) is a software
-# repository: concepts govern code paths and a state snapshot is expected. `wiki` is a
+# repository: concepts govern code paths. `wiki` is a
 # bundle that describes no code — a personal or company knowledge base — where `code_refs`
-# is meaningless and a project snapshot does not exist. Declared by `.okf-profile` beside
+# is meaningless. Declared by `.okf-profile` beside
 # the bundle, one word. Anything else fails closed: a misspelt profile silently falling
 # back to `code` would bury a wiki in warnings, and one falling back to `wiki` would switch
 # off the checks a code repository relies on.
@@ -98,10 +99,10 @@ printf '%s' "$json" > "$tmp/okf.json" || exit 2
 
 perl - "$bundle" "$tmp/okf.json" "$parent" "$okf_status" "$profile" "$shell_warns" <<'PERL'
 use strict; use warnings; use utf8;
-use JSON::PP; use File::Find; use File::Basename; use Time::Local qw(timegm); use Digest::SHA qw(sha256_hex); use Cwd qw(abs_path getcwd);
+use JSON::PP; use File::Find; use File::Basename; use Time::Local qw(timegm); use Cwd qw(abs_path getcwd);
 binmode STDOUT, ':utf8';
 my ($bundle, $json_file, $parent, $okf_status, $profile, $shell_warns) = @ARGV;
-# A wiki is relieved of the code-only expectations: the snapshot and code_refs.
+# A wiki is relieved of the one code-only expectation: code_refs.
 my $wiki = ($profile // 'code') eq 'wiki';
 # Read as raw bytes and decode explicitly: decode_json expects UTF-8 octets, and a
 # ':utf8' read would hand it characters instead.
@@ -113,9 +114,9 @@ my $warnings = $shell_warns // 0;
 sub warnl{ $warnings++; print "warn  @_\n" }
 sub slurp{ my $f=shift; open my $h,'<:utf8',$f or die "$f: $!"; local $/; <$h> }
 my $ISO = qr/^\d{4}-\d{2}-\d{2}$/;
-my $STATE_ITEM_MAX = 300;
-# The snapshot and its evidence are prose about the project, not about code: they are
-# expected to carry no code_refs, and warning about them every run teaches skimming.
+my $STATE_LINES_MAX = 100;
+# A state file is prose about the project, not about code: it is expected to carry no
+# code_refs, and warning about it every run teaches skimming.
 my $EXEMPT = qr{^project/state(?:-evidence)?\.md$};
 my (@no_code_refs, @open_questions, @review_due);
 # Review notice. okf --stale fails a concept ON its stale_after date (measured on v0.6.0:
@@ -331,6 +332,15 @@ for my $rel (@concepts) {
 # its failed gate, lost conformance and non-zero exit came from them alone ($only_ours).
 my ($dropped, $kept) = (0, 0);
 sub okf_bad { $kept++; bad(@_) }
+# okf's finding on a path step 7 judges: v0.9.0 calls it an error (`escapes bundle root`),
+# v0.9.2 a warning (`resolves outside bundle root`), one per path field. The href is
+# Go-quoted (%q): a backslash or a quote in it arrives escaped.
+sub judged {
+  my ($finding, $phrase) = @_;
+  my ($c, $k, $h) = $finding =~ /^(.*?): (\S+) "(.*)" \Q$phrase\E/ or return 0;
+  $h =~ s/\\(["\\])/$1/g; $k =~ s/\[\d+\]//g;
+  return $outside{"$c\0$k\0$h"} ? 1 : 0;
+}
 my $v = eval { decode_json($json) };
 if (!$v) {
   bad("okf validate produced no JSON (run it without --json for the findings)");
@@ -340,15 +350,11 @@ else {
   # okf v0.9.0 reports a failed status twice, as a warning and as a gate finding.
   my %gate = map { $_ => 1 } @{ $v->{gate_findings} || [] };
   for my $e (@{ $v->{errors} || [] }) {
-    # The href is Go-quoted (%q): a backslash or a quote in it arrives escaped.
-    if ($e =~ /^(.*?): (\S+) "(.*)" escapes bundle root/) {
-      my ($c, $k, $h) = ($1, $2, $3); $h =~ s/\\(["\\])/$1/g; $k =~ s/\[\d+\]//g;
-      if ($outside{"$c\0$k\0$h"}) { $dropped++; next }
-    }
+    if (judged($e, 'escapes bundle root')) { $dropped++; next }
     okf_bad("okf validate error: $e");
   }
   for my $g (sort keys %gate)                { okf_bad("okf validate gate: $g") }
-  for my $w (@{ $v->{warnings} || [] })      { next if $gate{$w}; okf_bad("okf validate warning (fatal here): $w") }
+  for my $w (@{ $v->{warnings} || [] })      { next if $gate{$w} || judged($w, 'resolves outside bundle root'); okf_bad("okf validate warning (fatal here): $w") }
   for my $l (@{ $v->{broken_links} || [] }) {
     # The reason names the field (`sources.resource escapes bundle root`); a body link's
     # says `target`, or names no field at all.
@@ -358,7 +364,7 @@ else {
   }
   for my $o (@{ $v->{orphans} || [] })       { okf_bad("okf validate orphan: $o") }
 }
-# Only the fields okf v0.9.0 (and v0.6.0 before it) was measured to emit count as accounted for: a
+# Only the fields okf v0.9.0 and v0.9.2 (and v0.6.0 before them) were measured to emit count as accounted for: a
 # stale count, or any other field with a value, is a reason the gate did not read.
 my %KNOWN = map { $_ => 1 } qw(errors gate_findings warnings broken_links orphans
   gate_passed is_conformant bundle_path concept_count declared_version stale_count);
@@ -385,40 +391,6 @@ if ($root_fm =~ /^okf_version:\s*["']?0\.[0-2]["']?\s*$/m) { bad("index.md: okf_
 elsif ($root_fm !~ /^okf_version:\s*"0\.3"\s*$/m) { bad("index.md: missing okf_version: \"0.3\" in the root index frontmatter") }
 for my $k (qw(title description)) {
   bad("index.md: missing $k: in the root index frontmatter (OKF v0.3 §8.1 bundle metadata)") unless $root_fm =~ /^$k:\s*\S/m;
-}
-bad("log.md: missing") unless -f "$bundle/log.md";
-# The frozen log and the log entries (docs/adr/0001-log-entries-as-reserved-log-files.md).
-# The root log.md ends with okf-log.sh's marker, which hashes every byte above it (LF line
-# endings, so a CRLF checkout of the same history passes). No new line goes there on any
-# day; it goes in the branch's log entry, which okf-log.sh finds or creates. This gate
-# never looks for that entry (no branch discovery here): it names the form and the writer.
-my $ENTRY_FORM = "$bundle/log/<YYYY-MM-DD>-<slug>-<4 hex>/log.md";
-my $USE_ENTRY  = "write new lines in this branch's log entry, $ENTRY_FORM, with `okf-log.sh add $bundle '<line>'`";
-if (-f "$bundle/log.md") {
-  my $t = slurp_raw("$bundle/log.md");
-  my @m;
-  while ($t =~ /^<!-- okf-log frozen (\d{4}-\d{2}-\d{2}) sha256:([0-9a-f]{64}) -->[ \t]*\r?$/mg) { @m = ($-[0], $+[0], $1, $2) }
-  if (!@m) {
-    bad("log.md: not frozen (no okf-log marker): this bundle predates log entries — run /okf-migrate, which freezes log.md and creates log/");
-  } else {
-    my ($start, $end, $date, $hash) = @m;
-    bad("log.md: text below the marker — the frozen-log marker must be the last line; $USE_ENTRY") if substr($t, $end) =~ /\S/;
-    (my $above = substr($t, 0, $start)) =~ s/\r\n/\n/g;
-    bad("log.md: the history frozen on $date changed (its sha256 no longer matches the marker) — log.md is frozen; "
-      . "$USE_ENTRY. A deliberate fix to old history: `okf-log.sh split --refreeze $bundle`") if sha256_hex($above) ne $hash;
-  }
-}
-# Every `## ` heading in a log entry is a bare ISO date, as in the old log; one inside a
-# fenced example or an HTML comment is not a heading (the writer skips those too).
-for my $entry (sort glob("\Q$bundle\E/log/*/log.md")) {
-  my $t = slurp($entry);
-  my @skip;
-  while ($t =~ /(<!--.*?-->|^[ \t]*```.*?^[ \t]*```[^\n]*$)/smg) { push @skip, [$-[0], $+[0]] }
-  while ($t =~ /^## ([^\n]*?)\r?$/mg) {
-    my ($pos, $h) = ($-[0], $1);
-    next if grep { $pos >= $_->[0] && $pos < $_->[1] } @skip;
-    bad("$entry: `## $h` is not a bare ISO date heading (## YYYY-MM-DD)") unless $h =~ /^\d{4}-\d{2}-\d{2}[ \t]*$/;
-  }
 }
 
 # 3. Frontmatter and body of each concept.
@@ -471,13 +443,10 @@ for my $rel (@concepts) {
     my $next_lvl = ($i < $#parts && $parts[$i+1] =~ /^(#{1,6}) /) ? length $1 : 0;
     bad("$rel: section '$h' is empty") unless $next_lvl > $lvl;
   }
-  # Links out of the body.
-  my @links = $nb =~ /\]\((\/[^)\s]+\.md)(?:#[^)]*)?\)/g;
   if ($rel =~ m{^decisions/}) {
     bad("$rel: decisions need date: as an ISO date") unless ($f{date}//'') =~ $ISO;
     # okf --strict itself enforces draft|stable|deprecated; this names the rule when it fires.
     bad("$rel: status: must be stable (in force), deprecated (superseded) or draft (got '".($f{status}//'')."')") unless ($f{status}//'') =~ /^(draft|stable|deprecated)$/;
-    bad("$rel: a decision must link to at least one concept outside decisions/ (an island of decisions passes okf validate)") unless grep { !m{^/decisions/} } @links;
     bad("$rel: deprecated but no 'Superseded by' link to another decision") if ($f{status}//'') eq 'deprecated' && $nb !~ /Superseded by\s*\[[^\]]+\]\(\/decisions\/[^)]+\.md\)/i;
     bad("$rel: deprecated but no superseded_by: naming the decision that replaces it (OKF v0.3 §5.4)") if ($f{status}//'') eq 'deprecated' && !length($f{superseded_by}//'');
     bad("$rel: a deprecated decision takes no stale_after") if ($f{status}//'') eq 'deprecated' && exists $f{stale_after};
@@ -506,16 +475,12 @@ for my $rel (@concepts) {
   bad("$rel: not listed in $cat") unless grep { $_ eq $rel } @{ $rows_for{$cat} || [] };
 }
 
-# 5. State snapshot shape.
+# 5. A state file is optional. One the repository keeps is read at the start of sessions,
+# so its cost is paid on every turn after: past the limit it is a log or an inventory.
 if (-f "$bundle/project/state.md") {
-  my $s = slurp("$bundle/project/state.md");
-  for my $h ('Working', 'Not yet built', 'Known issues') { bad("project/state.md: missing the '**$h:**' list") unless $s =~ /^\*\*\Q$h\E:\*\*/m }
-  # The snapshot is read at the start of every session, so its cost is paid on every turn
-  # after. A long item is evidence that has nowhere else to go: it belongs in
-  # project/state-evidence.md. A warning, because a line's length is a judgement.
-  my @long = grep { length($_) > $STATE_ITEM_MAX } ($s =~ /^- (.*)$/mg);
-  warnl(sprintf("project/state.md: %d item(s) over %d characters — keep the line, move the evidence to project/state-evidence.md", scalar @long, $STATE_ITEM_MAX)) if @long;
-} elsif (!$wiki) { warnl("project/state.md: absent — the session bootstrap has no snapshot to read") }
+  my $n = () = slurp("$bundle/project/state.md") =~ /^/mg;
+  warnl("project/state.md: $n lines, over $STATE_LINES_MAX — keep what is missing, owed or known broken; what works is in the code, history in git") if $n > $STATE_LINES_MAX;
+}
 
 # 6. A leftover drift.lock: drift is gone (ADR 0002), and the lock means /okf-migrate
 # has not run here. drift kept it at the repository root, where the gate runs; beside

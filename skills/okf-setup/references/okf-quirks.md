@@ -8,8 +8,10 @@ real bundles (one code, two wiki), which passed unchanged. Re-measured again on
 `okf version v0.9.0 (OKF v0.3 specification)` on 2026-11-23, side by side with v0.6.0, on
 scratch bundles and on copies of three real bundles (two code, one wiki). Where a version
 behaves differently the text says so; everything else held. Re-measure after upgrading;
-correct this file when a number disagrees. The gate accepts the version measured last
-(v0.9.0 since plugin 0.21.0) and warns on any other.
+correct this file when a number disagrees. The gate accepts v0.9.0 and v0.9.2 (since
+plugin 0.23.0) and warns on any other. **v0.9.2 was measured on 2026-12-26 for links and
+path fields that leave the bundle, the JSON `okf validate` prints, and nine seeded defects
+on a copy of a real code bundle; the other probes were not repeated on it.**
 
 Both are built with Go 1.26: `go install …/cmd/okf@v0.9.0` needs Go 1.26 or newer (an
 older `go` switches toolchain itself when `GOTOOLCHAIN` allows it).
@@ -46,7 +48,7 @@ Exit code stays **0**, with a line in `warnings`, for:
   The gate already failed this itself; under v0.6.0 the same concept is reported twice,
   once as okf's warning and once as the gate's own `not listed in` line.
 - a heading in the root `log.md` that is not a bare ISO date (see Reserved names). okf
-  does not check a log entry's headings; the gate does.
+  does not check the headings of a nested `log.md`.
 
 Exit code stays 0 with **no output at all** for:
 
@@ -84,7 +86,13 @@ form under an `# Related Concepts` H1; the templates use the root-relative form 
 
 **Links that leave the bundle.** OKF v0.3 §6 makes a link that resolves outside the bundle
 root external: valid, never read from disk, and §11.2 forbids rejecting a bundle for it.
-Neither okf agrees, and the two disagree with each other. Measured under `--strict`:
+okf v0.6.0 and v0.9.0 do not agree, and the two disagree with each other; v0.9.2 does
+(okf-agent-memory#69 and #70, fixed in v0.9.1): it accepts the plain and the angle-bracket
+form in a concept body with no finding, and warns once per path field (`resource`,
+`sources[N].resource`, `superseded_by`) and per root-index link, `… resolves outside bundle
+root (treated as external per OKF v0.3 §6; not read locally)`, still conformant. The gate
+drops that warning only for a path it judges itself, and keeps refusing the angle form
+while it accepts v0.9.0. Measured under `--strict`:
 
 | Link in a concept body | v0.6.0 | v0.9.0 |
 |---|---|---|
@@ -114,7 +122,7 @@ this file recommended while v0.6.0 was the only version measured.
   `--desc`, `--body`, `--status` (default `stable`), `--tags`, `--actor`, `--no-log`,
   `--no-index`, `--json`. v0.3.0 had only `-desc`, `-body`, `-actor`, `-json`. v0.9.0 adds
   `--stale-after` and `--change-note`; the note goes to the root `log.md`, which is the
-  frozen log here, so the plugin never passes it.
+  an archive here, so the plugin never passes it.
 - It writes `generated: { by: agent/cli, at: "<iso>" }`, which is provenance the
   templates do not carry, and no `last_updated`, which the gate requires. Nothing in okf
   validates `generated`.
@@ -132,14 +140,11 @@ the repo B migration, and again on v0.6.0: `## 2026-09-16 — migration from .me
 `okf validate`, but fatal under `okf-check.sh`, which treats warnings as failures. Put the
 title on the line below the heading.
 
-Since 0.14.0 the root `log.md` is the **frozen log**: the history written before the split,
-then a pointer to `log/` and an `<!-- okf-log frozen <date> sha256:<hex> -->` marker as the
-last line. Nothing writes it again; the gate fails any change above the marker and names
-`/okf-migrate` when the marker is missing. Each branch writes one **log entry**,
-`log/<YYYY-MM-DD>-<slug>-<4 hex>/log.md`, with the same `## YYYY-MM-DD` headings, newest
-first, and only through `okf-log.sh add`. okf v0.6.0 treats that nested `log.md` as
-reserved too (not a concept, not searched, passed by `okf validate`) but never checks its
-headings, so the gate checks them itself (v0.9.0 the same). A `README.md` inside the bundle
+A bundle needs no `log.md`: `okf validate --strict --drift --stale` finds nothing to say
+about its absence (v0.9.0 and v0.9.2, 2026-12-26). Since 0.23.0 the plugin writes none and
+the gate judges none; a `log.md` and a `log/` from before are an archive
+(`docs/adr/0004-no-state-file-and-no-log.md`). okf treats a nested `log.md` as reserved too:
+not a concept, not searched, its headings unchecked. A `README.md` inside the bundle
 **is** a concept to v0.6.0 and is rejected for having no frontmatter; v0.9.0 skips it, as
 OKF v0.3 §3.2 says, and the gate still fails it (`no frontmatter`). That is why the format guides live
 at the top of `playbooks/index.md` and `decisions/index.md`: reserved, so no
@@ -225,7 +230,7 @@ only if you adopt that style.
 
 The root `index.md` declares `okf_version: "0.3"` with a `title` and a `description`
 (§8.1); the gate requires all three and names `/okf-migrate` on an older version. Since
-0.21.0 the gate accepts okf v0.9.0 only: v0.6.0 implements OKF v0.2 and warns.
+0.21.0 the gate warns on okf v0.6.0, which implements OKF v0.2.
 
 Path fields resolve like links (§6): a leading `/` from the bundle root, anything else
 from the folder of the file that holds it. Measured on v0.9.0 (2026-11-23), on a 0.3
@@ -255,8 +260,8 @@ and, on a deprecated decision, the field itself. `okf-format.sh` moves a v0.2 bu
 - **`x-okf-memory-protected: true`** makes `okf update` and the MCP tools refuse an
   agent's edit. The skills write files directly and do not honour it: it would block
   read-repair.
-- **`okf changes --since`** lists changes from the root `log.md`; here the history after
-  the split lives in log entries, which it does not read.
+- **`okf changes --since`** lists changes from the root `log.md`; here the history is in
+  git, which it does not read.
 - **`scopes:`** in the root `index.md` (new in v0.8.0): an unknown value such as
   `scopes: [bundle]` makes v0.9.0 exit 2 with no JSON. The templates write no `scopes:`.
 - **`superseded_by`** counts as a graph edge on v0.9.0 (it clears an orphan) and a missing
