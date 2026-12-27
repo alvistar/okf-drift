@@ -13,7 +13,11 @@
 #                  but names one from the repository root into the path relative to the
 #                  concept (`../../docs/x.md`), quoting kept;
 #   superseded_by  adds `superseded_by: /decisions/<x>.md` under `status: deprecated` on a
-#                  decision whose body says `Superseded by [..](/decisions/<x>.md)`.
+#                  decision whose body says `Superseded by [..](/decisions/<x>.md)`;
+#   index rows     gives each row of an `index.md` the hyphen of the OKF specification,
+#                  `- [title](/x.md) - description`, in place of the long dash this plugin
+#                  wrote before 0.24.0, which okf reads as no row at all. The rest of the
+#                  row stays.
 #
 # What it does NOT touch: `title:` and `description:` of the root index (they need the
 # owner's words; it says when they are missing), a URL, a `/` path, a value with a space (a
@@ -71,12 +75,25 @@ for my $k (qw(title description)) {
   print "okf-format: $root: no $k: yet — write it in the root frontmatter (OKF v0.3 §8.1)\n" unless $rfm =~ /^$k:\s*\S/m;
 }
 
-# Concepts.
-my @files;
+# Concepts and indexes.
+my (@files, @indexes);
 find({ no_chdir => 1, wanted => sub {
   if (-d && $File::Find::name ne $bundle && ($File::Find::name eq "$bundle/log" || m{/\.[^/]*$})) { $File::Find::prune = 1; return }
+  push @indexes, $File::Find::name if -f && m{(?:^|/)index\.md$};
   push @files, $File::Find::name if -f && m{\.md$} && !m{(?:^|/)(?:index|log)\.md$};
 }}, $bundle);
+for my $f (sort @indexes) {
+  my $text = slurp($f); my $n = 0;
+  # A row inside an HTML comment or a fence is an example: set aside, put back unchanged.
+  my @parts = split /(<!--.*?-->|```.*?```)/s, $text, -1;
+  for my $i (grep { $_ % 2 == 0 } 0 .. $#parts) {
+    # A relative link that climbs may leave the bundle: only `/x`, or a plain `x.md` below.
+    $n += $parts[$i] =~ s{^([-*] \[[^\]\n]+\]\((?:/[^)\s]+|(?![A-Za-z][A-Za-z0-9+.-]*:|\.\.)[^)\s]+\.md)\)) \xE2\x80\x94 }{$1 - }mg;
+  }
+  next unless $n;
+  spew($f, join '', @parts);
+  print "okf-format: $f: $n index row(s) take the hyphen\n";
+}
 for my $f (sort @files) {
   my $text = slurp($f);
   my ($fm, $rest) = $text =~ /\A---\n(.*?)\n---\n(.*)\z/s or next;

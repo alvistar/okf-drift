@@ -351,6 +351,27 @@ class RuntimeTests(unittest.TestCase):
         # And the old per-concept line is gone.
         self.assertNotIn("code_refs is empty", result.stdout)
 
+    def test_an_index_row_reads_in_every_form_the_bundles_and_okf_write(self) -> None:
+        # Value: protects=the gate reads OKF's hyphen row, the long dash of older bundles and the row `okf create` writes, and compares each description; fails_when=a form is skipped (the concept reads as not listed) or its description is not compared; why_new=only the long dash form was read; seam=none; no_claim=okf's own comparison
+        self.gate_bundle()
+        index = self.bundle / "architecture/index.md"
+        for row in ("- [Core](/architecture/core.md) - {}", "- [Core](/architecture/core.md) \u2014 {}",
+                    "* [Core](core.md) - {}", "- [Core](../architecture/core.md) - {}"):
+            with self.subTest(row=row):
+                index.write_text(row.format("Core fixture.") + "\n")
+                result = self.run_script("okf-check.sh")
+                self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+                index.write_text(row.format("Another text.") + "\n")
+                result = self.run_script("okf-check.sh")
+                self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+                self.assertIn("carries a description that is not the concept's", result.stdout)
+                self.assertNotIn("not listed in", result.stdout)
+        # A link that leaves the bundle, or names no Markdown file, is prose, not a row.
+        index.write_text("- [Core](/architecture/core.md) - Core fixture.\n"
+                         "- [Notes](../../docs/notes.md) - notes\n- [Site](https://example.com/x.md) - site\n")
+        result = self.run_script("okf-check.sh")
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+
     def test_a_code_bundle_needs_no_state_file_and_no_log(self) -> None:
         """What is missing lives in the issues, history in git: neither file is expected,
         and their absence draws no warning."""
@@ -992,7 +1013,7 @@ class TidyTests(unittest.TestCase):
         self.assertEqual(first.returncode, 0, first.stdout + first.stderr)
         self.assertIn(f"last_updated: {today}", (bundle / "café.md").read_text())
         self.assertIn(f"last_updated: {today}", (bundle / "my note.md").read_text())
-        self.assertIn("- [Café](/café.md) — Café d.", (bundle / "index.md").read_text())
+        self.assertIn("- [Café](/café.md) - Café d.", (bundle / "index.md").read_text())
         self.assertIn("skipped       my note.md", first.stdout)
         before = (bundle / "index.md").read_text()
         again = self.run_script("okf-tidy.sh", "knowledge")
@@ -1011,7 +1032,8 @@ class TidyTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         today = subprocess.run(["date", "+%F"], text=True, capture_output=True).stdout.strip()
         text = index.read_text()
-        self.assertIn("- [Fixture](/concept.md) — Fixture concept.\n- [Second one](/second.md) — The second.", text)
+        # A row keeps the dash it has; a new row takes OKF's hyphen.
+        self.assertIn("- [Fixture](/concept.md) — Fixture concept.\n- [Second one](/second.md) - The second.", text)
         self.assertIn(f"last_updated: {today}", (bundle / "second.md").read_text())
         self.assertIn("last_updated: 2026-09-16", (bundle / "concept.md").read_text())
         again = self.run_script("okf-tidy.sh", "knowledge")
@@ -1019,6 +1041,16 @@ class TidyTests(unittest.TestCase):
         gate = self.run_script("okf-check.sh", "knowledge")
         self.assertNotIn("carries a description", gate.stdout)
         self.assertNotIn("not listed in", gate.stdout)
+
+    def test_tidy_keeps_a_row_okf_create_wrote(self) -> None:
+        # Value: protects=tidy sees `* [T](file.md) - d` as the concept's row, syncs it in place and adds no second one; fails_when=the form is not read; why_new=only the root-relative long dash row was; seam=none
+        bundle = self.root / "knowledge"
+        index = bundle / "index.md"
+        head = index.read_text().split("- [Fixture]")[0]
+        index.write_text(head + "* [Fixture](concept.md) - an old description\n")
+        result = self.run_script("okf-tidy.sh", "knowledge")
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertEqual(index.read_text(), head + "* [Fixture](concept.md) - Fixture concept.\n")
 
 
 class LinksTests(unittest.TestCase):
@@ -1128,6 +1160,33 @@ class FormatTests(unittest.TestCase):
             self.assertEqual(second.returncode, 0, second.stderr)
             self.assertNotIn("->", second.stdout)
             self.assertEqual((bundle / "decisions/old.md").read_text(), text)
+
+    def test_okf_format_gives_index_rows_the_hyphen_once(self) -> None:
+        # Value: protects=/okf-migrate's conversion touches only the separator of a real index row; fails_when=it rewrites a description, an example in a fence or a comment, a concept's body, an outside link or the log archive, or is not idempotent; why_new=new conversion; seam=none
+        with tempfile.TemporaryDirectory(prefix="okf-format-") as tmp:
+            bundle = Path(tmp) / "knowledge"
+            (bundle / "a").mkdir(parents=True)
+            (bundle / "log/x").mkdir(parents=True)
+            root = ('---\nokf_version: "0.3"\ntitle: T\ndescription: D\n---\n'
+                    "- [A](/a/index.md) \u2014 One \u2014 two.\n")
+            rows = ("```markdown\n- [E](/a/x.md) \u2014 example\n```\n<!--\n- [E](/a/x.md) \u2014 example\n-->\n"
+                    "- [X](/a/x.md) \u2014 X d \u2014 e.\n* [X](x.md) \u2014 X d.\n- [Out](../../docs/n.md) \u2014 notes\n")
+            concept = "---\ntype: Reference\ndescription: X d.\n---\n- [A](/a/x.md) \u2014 when to follow it\n"
+            (bundle / "index.md").write_text(root)
+            (bundle / "a/index.md").write_text(rows)
+            (bundle / "a/x.md").write_text(concept)
+            (bundle / "log/x/index.md").write_text("- [X](/a/x.md) \u2014 X d.\n")
+            run = lambda: subprocess.run(["sh", str(SCRIPTS / "okf-format.sh"), "knowledge"],
+                                         cwd=tmp, text=True, capture_output=True)
+            first = run()
+            self.assertEqual(first.returncode, 0, first.stderr)
+            self.assertIn("a/index.md: 2 index row(s)", first.stdout)
+            self.assertEqual((bundle / "index.md").read_text(), root.replace(") \u2014 One", ") - One"))
+            self.assertEqual((bundle / "a/index.md").read_text(),
+                             rows.replace("- [X](/a/x.md) \u2014", "- [X](/a/x.md) -").replace("* [X](x.md) \u2014", "* [X](x.md) -"))
+            self.assertEqual((bundle / "a/x.md").read_text(), concept)
+            self.assertIn("\u2014", (bundle / "log/x/index.md").read_text())
+            self.assertEqual(run().stdout, "")
 
     def test_okf_format_adds_okf_version_to_a_root_without_it(self) -> None:
         # Value: protects=a root index with no frontmatter, or frontmatter without okf_version, gets okf_version "0.3" in the frontmatter, other keys kept; fails_when=either branch (prepend line / wrap in frontmatter) breaks; why_new=only a root that already declared 0.2 was tested; seam=none; no_claim=none beyond protects

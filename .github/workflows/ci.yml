@@ -126,7 +126,7 @@ jobs:
           cat > knowledge/architecture/index.md <<'MD'
           # Architecture
 
-          - [Core](/architecture/core.md) — The admission path and the ceiling it enforces.
+          - [Core](/architecture/core.md) - The admission path and the ceiling it enforces.
           MD
           cat > knowledge/architecture/core.md <<'MD'
           ---
@@ -300,7 +300,7 @@ jobs:
 
           The owner.
           MD
-          sed -i 's/^## Index$/## Index\n\n- [Identity](\/reference\/identity.md) — Who owns this knowledge base./' "$wiki/knowledge/reference/index.md"
+          sed -i 's/^## Index$/## Index\n\n- [Identity](\/reference\/identity.md) - Who owns this knowledge base./' "$wiki/knowledge/reference/index.md"
           out=$(cd "$wiki" && "$GITHUB_WORKSPACE/scripts/okf-check.sh" knowledge)
           echo "$out"
           case "$out" in

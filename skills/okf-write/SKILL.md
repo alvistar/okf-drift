@@ -129,7 +129,7 @@ only to change its headings.
 - **A measurement that settled the choice is written here**, with its date, what was run
   and where. No other file keeps it: the bundle has no evidence file and no log.
 - The row in `knowledge/decisions/index.md` carries the `description:` **verbatim**; the
-  gate compares them both ways, because `okf` itself reads no index. Do not copy it by
+  gate compares them both ways, because `okf` itself only warns. Do not copy it by
   hand: Step 2's `okf-tidy.sh` adds the row and keeps it in step with the frontmatter.
 
 ### A playbook
