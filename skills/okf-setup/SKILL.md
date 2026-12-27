@@ -132,15 +132,16 @@ legacy files. It never scaffolds, edits `knowledge/`, or changes project navigat
 
 ```bash
 python3 "$PLUGIN_ROOT/scripts/okf-integrate.py" \
-  --repo-root "$REPO_ROOT" --tag v0.23.0 --dry-run
+  --repo-root "$REPO_ROOT" --tag v0.24.0 --dry-run
 # Review the proposed paths, then repeat without --dry-run.
 python3 "$PLUGIN_ROOT/scripts/okf-integrate.py" \
-  --repo-root "$REPO_ROOT" --tag v0.23.0
+  --repo-root "$REPO_ROOT" --tag v0.24.0
 ```
 
 Requires Python 3.11+. **v0.23.0 is the first release the helper accepts**: the
 sections and the workflow installed here describe its gate (no log, no state file) and
-install okf v0.9.2, whose warnings an older gate reads as failures. Choose an explicitly approved
+install okf v0.9.2, whose warnings an older gate reads as failures. A bundle scaffolded here
+needs **v0.24.0**, the first gate that reads its index rows. Choose an explicitly approved
 published version; never derive a project upgrade from the installed
 plugin version. The helper calls `okf-pin.sh` against the release's `SHA256SUMS`,
 stages the result, and validates it before changing the consumer. Omitting `--tag`
@@ -176,8 +177,8 @@ annotations/placeholders; verify that the pinned gate actually ran, not just tha
 command returned nonzero. Keep the integration and pin in version control; consumer
 repositories carry no OKF scripts.
 
-What the gate adds to `okf validate --strict --drift --stale` (all measured absent from
-the tool): warnings treated as failures (a dead `code_refs` path is a warning at exit
+What the gate adds to `okf validate --strict --drift --stale` (measured absent from the
+tool, or only a warning there): warnings treated as failures (a dead `code_refs` path is a warning at exit
 0); index rows resolve, are unique, and carry the concept's description verbatim, and
 every concept has a row in its category index; one-line descriptions, ISO
 `last_updated`/`stale_after`; decisions have an ISO `date` and a `Superseded by` link when
@@ -271,7 +272,7 @@ question written into a concept — `[TO VERIFY]` or `[DA VERIFICARE]` — so an
 claim stays visible instead of passing.
 
 Skip Step 3b: there is no CI job to install. To run the gate and recall through
-`okf-drift:okf-runtime`, pin a release at or above v0.23.0 with `okf-pin.sh` (the pin alone; the integration helper also installs the code-profile CI
+`okf-drift:okf-runtime`, pin a release at or above v0.24.0 with `okf-pin.sh` (the pin alone; the integration helper also installs the code-profile CI
 workflow and Work Loop, which a wiki does not use). Give `CLAUDE.md` a short
 Knowledge base section instead of the Work Loop: what lives in the bundle and what lives
 elsewhere (tasks, mail), how to search it, and how a change is recorded — concept dated
@@ -298,8 +299,9 @@ read it where it exists.
   carried and ignored — the gate checks them.
 - **A concept needs one link, in either direction, in a concept body.** Index rows do
   not count. Link what a reader would follow next; no quotas, no decorative edges.
-- **Index rows carry the concept's `description:` verbatim.** The gate compares them
-  both ways because `okf` reads no index.
+- **Index rows carry the concept's `description:` verbatim.** A row is
+  `- [title](/path.md) - description`, with a plain hyphen: okf compares no other dash. The
+  gate checks the rows both ways, because okf only warns.
 - **`description:` on one line, quoted when it contains `#` or `: `.** YAML truncated
   one at `(issue #48)` during the migration.
 - **`code_refs` are repo-relative, narrow, and must exist.** They say where to look:

@@ -8,7 +8,8 @@
 #   index rows    every row in an `index.md` that links to a concept carries that
 #                 concept's `description:` verbatim (rewritten when it does not), and a
 #                 concept with no row in its category's `index.md` gets one, appended
-#                 after the last row: `- [<title>](/<path>) — <description>`.
+#                 after the last row: `- [<title>](/<path>) - <description>`, the form in
+#                 the OKF specification. An existing row keeps its own dash and link form.
 #   last_updated  every concept that differs from HEAD (modified, added or untracked) has
 #                 `last_updated:` set to today.
 #
@@ -89,16 +90,28 @@ for my $rel (@concepts) {
     ($k eq 'description' ? $desc{$rel} : $title{$rel}) = $v;
   }
 }
+# A row's link as a path in the bundle, or undef when it is not a row (as in okf-check.sh).
+sub row_target {
+  my ($idx, $href) = @_;
+  return $1 if $href =~ m{^/(.+)\z}s;
+  return undef if $href !~ /\.md\z/ || $href =~ /^[A-Za-z][A-Za-z0-9+.-]*:/;
+  my @at = split m{/}, $idx; pop @at;
+  for my $part (split m{/}, $href) {
+    next if $part eq '' || $part eq '.';
+    if ($part eq '..') { return undef unless @at; pop @at } else { push @at, $part }
+  }
+  return join '/', @at;
+}
 my %listed;
 for my $idx (sort @indexes) {
   my $f = "$bdir/$idx"; my $t = slurp($f); my $orig = $t;
   # Rows inside an HTML comment or a fence are examples, not rows.
   my @skip;
   while ($t =~ /(<!--.*?-->|```.*?```)/sg) { push @skip, [$-[0], $+[0]] }
-  $t =~ s{^(- \[[^\]]+\]\((/[^)\s]+)\) — )(.*)$}{
+  $t =~ s{^([-*] \[[^\]]+\]\(([^)\s]+)\) (?:-|—) )(.*)$}{
     my ($head, $path, $d, $at) = ($1, $2, $3, $-[0]);
-    (my $target = $path) =~ s{^/}{};
-    if (grep { $at >= $_->[0] && $at < $_->[1] } @skip) { "$head$d" }
+    my $target = row_target($idx, $path);
+    if (!defined $target || grep { $at >= $_->[0] && $at < $_->[1] } @skip) { "$head$d" }
     else {
       $listed{"$idx\t$target"} = 1;
       if (defined $desc{$target} && $d ne $desc{$target}) { $n++; print "index row     $idx: $path takes the concept's description\n"; "$head$desc{$target}" }
@@ -117,15 +130,16 @@ for my $rel (@concepts) {
   next if $listed{"$idx\t$rel"};
   next unless -f "$bdir/$idx";       # a category with no index is the gate's to name
   my $title = $title{$rel} // (basename($rel, '.md') =~ s/-/ /gr);
-  my $row = "- [$title](/$rel) — $desc{$rel}";
+  my $row = "- [$title](/$rel) - $desc{$rel}";
   my $t = slurp("$bdir/$idx");
   # The last REAL row: one inside an HTML comment or a fence is an example, and a row
   # added after it would land in the example, never count as listed, and repeat each run.
   my @skip;
   while ($t =~ /(<!--.*?-->|```.*?```)/sg) { push @skip, [$-[0], $+[0]] }
   my $last;
-  while ($t =~ /^- \[[^\]]+\]\(\/[^)\s]+\) — .*$/mg) {
-    my ($from, $to) = ($-[0], $+[0]);
+  while ($t =~ /^[-*] \[[^\]]+\]\(([^)\s]+)\) (?:-|—) .*$/mg) {
+    my ($from, $to, $href) = ($-[0], $+[0], $1);
+    next unless defined row_target($idx, $href);
     $last = $to unless grep { $from >= $_->[0] && $from < $_->[1] } @skip;
   }
   if (defined $last) { substr($t, $last, 0) = "\n$row" }

@@ -9,6 +9,31 @@ refuses a tag that disagrees with it or with `.claude-plugin/plugin.json`.
 
 ## [Unreleased]
 
+## [0.24.0] - 2026-12-27
+
+Index rows take the form of the OKF specification, `- [title](/path.md) - description`. The
+plugin wrote a long dash after the link, and okf skips such a row without a word, so it never
+compared those descriptions.
+
+### Changed
+
+- **The scaffold and `okf-tidy.sh` write index rows with a hyphen.** A row already there
+  keeps its own dash. A new bundle needs a pin at v0.24.0 or later: an older gate does not
+  read these rows.
+- **The gate and `okf-tidy.sh` read more forms of a row**: the hyphen, the long dash of older
+  bundles, and `* [title](file.md) - description`, which `okf create` writes. A bundle that
+  holds both for one concept now fails with `duplicate row`: delete one.
+
+### Added
+
+- **`/okf-migrate` Part 5 converts the long dash** with `okf-format.sh`, in index rows only.
+
+### Fixed
+
+- The gate's header, `okf-quirks.md` and `/okf-setup` said that okf never compares an index
+  row with its concept. It does, as a warning, when the row has a hyphen, an en dash or a
+  colon after the link. okf-agent-memory#77 asks for a flag that fails on it.
+
 ## [0.23.0] - 2026-12-26
 
 The bundle holds only what the code, the issue tracker and git do not say. ADR 0004 records

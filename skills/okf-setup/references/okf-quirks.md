@@ -47,19 +47,31 @@ Exit code stays **0**, with a line in `warnings`, for:
   `a.md: concept is not listed in parent index index.md` (`--drift`). v0.3.0 said nothing.
   The gate already failed this itself; under v0.6.0 the same concept is reported twice,
   once as okf's warning and once as the gate's own `not listed in` line.
+- an `index.md` row whose description does not contain the concept's `description:`
+  (`--drift`): `a/index.md: listing for a/x.md differs from concept description`. Measured
+  on v0.9.0 and v0.9.2 on 2026-12-26. **Only for a row okf recognises**: `-` or `*`, the
+  link, then a hyphen, an en dash or a colon. After a long dash (U+2014), or in a table, it
+  compares nothing and says nothing. This plugin wrote the long dash until 0.24.0, which is
+  why this file said until then that okf never compares descriptions.
 - a heading in the root `log.md` that is not a bare ISO date (see Reserved names). okf
   does not check the headings of a nested `log.md`.
 
+okf-agent-memory#77 asks for a flag that fails on the `--drift` findings.
+
 Exit code stays 0 with **no output at all** for:
 
-- an `index.md` row whose description differs from the concept's `description:`
 - a concept with no `description:`
 - an unfilled placeholder (`[TO DETERMINE]`, `{{DATE}}`, …)
 
 `--drift`'s help text says "check descriptions and code_refs for drift between index.md and
-concepts". Measured on v0.6.0: it checks `code_refs` paths and that each concept is listed in
-its parent index, never the descriptions. The pinned gate (`okf-runtime`) covers the rest and
-turns the warning list into a failure.
+concepts", and it does, as warnings, within the row forms above. The pinned gate
+(`okf-runtime`) turns the warning list into a failure and asks for the description verbatim:
+okf accepts a row that adds text around it.
+
+**The row form.** `* [Title](url) - description` is the one in OKF v0.3 §8, and the one
+`okf create` writes, with a link relative to the index. The plugin writes
+`- [title](/path.md) - description`. The gate and `okf-tidy.sh` read both, and the long
+dash too; `okf-format.sh` converts it.
 
 ## A bundle root that is a symlink
 
@@ -102,7 +114,7 @@ while it accepts v0.9.0. Measured under `--strict`:
 | `[t](/docs/a.md)` | broken concept link | broken concept link |
 | `[t](https://…)`, `[t][r]` + `[r]: ../../docs/a.md` | not counted | not counted |
 | a missing non-`.md` file inside the bundle | not counted | broken |
-| link syntax inside a code span (`` `[t](x.md)` ``) | parsed as a link | parsed as a link |
+| link syntax inside a code span (`` `[t](x.md)` ``; still so on v0.9.2, okf-agent-memory#78) | parsed as a link | parsed as a link |
 | link syntax inside a fenced block | ignored | ignored |
 
 A link to a category `index.md` is broken on both ("reserved index.md is navigation, not a

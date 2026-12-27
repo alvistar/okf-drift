@@ -10,7 +10,8 @@ description: |
   follows to the bundle's conventions. Upgrade the pin to the installed plugin's release,
   with every generated file it brings. Then rewrite links to repository files outside the
   bundle into the form okf v0.9.0 reads, and move the bundle to OKF v0.3 (`okf_version`,
-  bundle title and description, `sources` relative to the concept, `superseded_by`). Last,
+  bundle title and description, `sources` relative to the concept, `superseded_by`, the
+  hyphen in index rows). Last,
   drop the state files: owed work goes to issues, measurements to decisions, then
   `project/state.md` and `project/state-evidence.md` go. Works on both profiles (code and wiki). Safe to run twice; nothing commits.
 
@@ -32,7 +33,7 @@ Six parts, each idempotent, each run only when its sign is present:
 | code profile, and no `CODING_STANDARDS.md` at the repository root, or one with neither the generated text of `$PLUGIN_ROOT/skills/okf-setup/templates/CODING_STANDARDS.md` nor an `okf-drift: project-owned` mark | **Part 2 — Coding standards pointer** |
 | the tag on line 1 of `.okf-drift-version` is older than `$PLUGIN_ROOT/VERSION`; the runtime says `okf-drift X.Y.Z is installed; this repository pins vA.B.C` | **Part 3 — Upgrade the pin** |
 | the installed plugin's gate (Part 4 says how to run it) prints `link destination in angle brackets` or `link syntax inside a code span` | **Part 4 — Links outside the bundle** |
-| the root `index.md` declares an `okf_version` older than `"0.3"`, or none; the gate says `okf_version is older than "0.3"` | **Part 5 — Format OKF v0.3** |
+| the root `index.md` declares an `okf_version` older than `"0.3"`, or none; the gate says `okf_version is older than "0.3"`; or an `index.md` row has a long dash after its link (`git grep -nE '^[-*] \[[^]]+\]\([^)]+\) —' -- 'knowledge/*index.md'`; an example in a fence does not count) | **Part 5 — Format OKF v0.3** |
 | a `project/state-evidence.md`, or a `project/state.md` that lists what works or passes 100 lines | **Part 6 — Drop the state files** |
 
 Check every sign first and say which parts apply. Run them in order. Part 1 runs the
@@ -335,8 +336,12 @@ it (§6), not from the bundle root. Bundles of this plugin wrote a repository fi
 `okf_version: "0.3"` with a `title` and a `description`, and fails a source written from
 the repository root. See `docs/adr/0003-links-outside-the-bundle.md` in the plugin.
 
-Run this part only on a pin at the release that ships it (after Part 3): a gate pinned to
-an older release requires `okf_version: "0.2"` and fails the result.
+An index row is `- [title](/path.md) - description`, with a hyphen, in the OKF
+specification (§8). This plugin wrote a long dash until 0.24.0, and okf skips such a row
+without a word: it never compared its description.
+
+Run this part only on a pin at **v0.24.0** or later (after Part 3): an older gate does not
+read a row with a hyphen and reports every concept as not listed.
 
 ## Step 5.1 — Rewrite
 
@@ -346,7 +351,9 @@ sh "$PLUGIN_ROOT/scripts/okf-format.sh" knowledge
 
 It sets `okf_version: "0.3"`, rewrites each `resource:` that names a repository file from
 the repository root into the path relative to the concept, and adds `superseded_by` to a
-deprecated decision whose body links its successor. One line per change; a second run
+deprecated decision whose body links its successor. In each `index.md` it gives the rows the
+hyphen and leaves the rest of the row, the examples in a fence and the log archive as they
+are. One line per change; a second run
 prints only the reminders of Step 5.2. Like `okf-links.sh`, it runs from `$PLUGIN_ROOT`.
 
 ## Step 5.2 — Title and description
@@ -377,6 +384,11 @@ Run the installed plugin's gate (the command in Part 4). Read what it prints:
 - `superseded_by <x> — no such concept in the bundle`, or an okf error on another path
   field (`executor.resource`, `computation`): the path names nothing; ask the user for the
   right one.
+- `listing for <x> differs from concept description`, or `row for <x> carries a
+  description that is not the concept's`: okf now reads the row. Run `okf-tidy.sh` through
+  the launcher; it copies the concept's description.
+- `duplicate row for <x>`: `okf create` wrote a `* [..](x.md)` row beside the plugin's own,
+  which older gates did not read. Delete one of the two.
 - Other warnings are not this part's job.
 
 Check each `superseded_by` that Step 5.1 added: it names the decision the body links,

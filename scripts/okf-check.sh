@@ -6,13 +6,16 @@
 # Measured on okf v0.6.0, v0.9.0 and v0.9.2: `okf validate --strict --drift --stale` exits non-zero for a
 # missing `type`, a broken link, an orphan (a concept with no links in OR out), a status
 # outside draft|stable|deprecated, a bare-string `sources` item and a `stale_after` that is
-# today or earlier — and for nothing else. A dead `code_refs` path and a concept missing
-# from its parent index are WARNINGS that leave the exit code at 0 even under --strict;
-# index descriptions are never compared. So this script:
+# today or earlier — and for nothing else. A dead `code_refs` path, a concept missing
+# from its parent index and an index row whose description differs are WARNINGS that leave
+# the exit code at 0 even under --strict (okf-agent-memory#77 asks for a flag that fails on
+# them), and a row written with a long dash is not compared at all. So this script:
 #
 #   1. runs okf's gate and treats its warning list as fatal;
 #   2. checks every index row resolves to a concept, is unique, and carries the concept's
-#      description verbatim — and every concept has a row in its category index;
+#      description verbatim — and every concept has a row in its category index. A row is
+#      `- [title](/path.md) - description`, the form in the OKF specification; it also reads
+#      the long dash older bundles carry and the `* [title](file.md) - …` of `okf create`;
 #   3. checks frontmatter the tool ignores: one-line description, ISO last_updated and
 #      stale_after, and for decisions/ an ISO date and a "Superseded by" link when status
 #      is deprecated (the status vocabulary itself, draft|stable|deprecated, okf --strict
@@ -453,16 +456,30 @@ for my $rel (@concepts) {
   }
 }
 
+# A row's link as a path in the bundle, or undef when it is not a row: a root-relative
+# link always is, a relative one when it names a Markdown file and stays in the bundle.
+sub row_target {
+  my ($idx, $href) = @_;
+  return $1 if $href =~ m{^/(.+)\z}s;
+  return undef if $href !~ /\.md\z/ || $href =~ /^[A-Za-z][A-Za-z0-9+.-]*:/;
+  my @at = split m{/}, $idx; pop @at;
+  for my $part (split m{/}, $href) {
+    next if $part eq '' || $part eq '.';
+    if ($part eq '..') { return undef unless @at; pop @at } else { push @at, $part }
+  }
+  return join '/', @at;
+}
+
 # 4. Indexes both ways.
 my %rows_for;                   # index rel => [ [path, desc], ... ]
 for my $idx (@indexes) {
   my $t = slurp("$bundle/$idx");
   $t =~ s/<!--.*?-->//sg; $t =~ s/```.*?```//sg;
   my (%seen);
-  while ($t =~ /^- \[([^\]]+)\]\((\/[^)\s]+)\) — (.*)$/mg) {
-    my ($title,$path,$d) = ($1,$2,$3);
-    (my $target = $path) =~ s{^/}{};
-    bad("$idx: duplicate row for $path") if $seen{$path}++;
+  while ($t =~ /^[-*] \[[^\]]+\]\(([^)\s]+)\) (?:-|—) (.*)$/mg) {
+    my ($path,$d) = ($1,$2);
+    defined(my $target = row_target($idx, $path)) or next;
+    bad("$idx: duplicate row for $path") if $seen{$target}++;
     push @{$rows_for{$idx}}, $target;
     if ($target =~ m{(^|/)index\.md$}) { bad("$idx: row links to missing index $path") unless -f "$bundle/$target"; next }
     if (!exists $desc{$target}) { bad("$idx: row links to missing concept $path") unless -f "$bundle/$target"; next }

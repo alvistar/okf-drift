@@ -120,8 +120,8 @@ CLAUDE.md                        managed Knowledge Bundle / Work Loop instructio
 ```
 
 A `wiki` consumer (see **Profiles**) carries `knowledge/`, `.okf-profile` and, to run the
-gate through `okf-runtime`, a `.okf-drift-version` pinned at v0.23.0 or later (the first
-whose gate asks for no log, which the scaffold no longer writes).
+gate through `okf-runtime`, a `.okf-drift-version` pinned at v0.24.0 or later (the first
+whose gate reads the index rows the scaffold writes).
 
 Local sessions invoke `okf-drift:okf-runtime`. It resolves the launcher from the
 absolute skill directory supplied by the host, two levels up, and calls:
@@ -160,7 +160,7 @@ Line 1 of `.okf-drift-version` is `vMAJOR.MINOR.PATCH`; remaining lines are
 `okf-pin.sh`, which downloads the release's `SHA256SUMS` asset via gh or curl:
 
 ```sh
-sh "$PLUGIN_ROOT/scripts/okf-pin.sh" v0.23.0 "$REPO_ROOT"
+sh "$PLUGIN_ROOT/scripts/okf-pin.sh" v0.24.0 "$REPO_ROOT"
 ```
 
 This is an explicit upgrade, not a startup action. Pin generation rejects malformed
@@ -226,7 +226,7 @@ Python 3.11+ and no third-party packages. For a fresh integration or conversion 
 
 ```sh
 python3 "$PLUGIN_ROOT/scripts/okf-integrate.py" \
-  --repo-root "$REPO_ROOT" --tag v0.23.0 --dry-run
+  --repo-root "$REPO_ROOT" --tag v0.24.0 --dry-run
 # Review, then repeat without --dry-run. Omit --tag to preserve a compatible pin.
 ```
 
